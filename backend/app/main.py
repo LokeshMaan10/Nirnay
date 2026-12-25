@@ -1,0 +1,29 @@
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import InterfaceError, OperationalError
+
+from app.config import get_settings
+from app.db import DatabaseNotConfiguredError
+from app.routers import chat, health
+
+app = FastAPI(title="Nirnay API", version="0.1.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=get_settings().origins,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
+)
+
+
+def _database_unavailable(request: Request, exc: Exception) -> JSONResponse:
+    # Never echo the exception: it can contain the host name or connection string.
+    return JSONResponse(status_code=503, content={"detail": "Service temporarily unavailable"})
+
+
+for _exc in (OperationalError, InterfaceError, DatabaseNotConfiguredError):
+    app.add_exception_handler(_exc, _database_unavailable)
+
+app.include_router(health.router)
+app.include_router(chat.router)

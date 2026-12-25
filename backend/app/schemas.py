@@ -1,0 +1,29 @@
+"""Request and response shapes. FastAPI validates against these automatically."""
+
+import uuid
+from datetime import datetime
+from typing import Annotated
+
+from pydantic import BaseModel, StringConstraints
+
+MessageText = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
+]
+
+
+class ChatRequest(BaseModel):
+    customer_id: int
+    conversation_id: uuid.UUID | None = None
+    text: MessageText
+
+
+class ChatResponse(BaseModel):
+    conversation_id: uuid.UUID
+    message_id: int
+    reply: str
+    created_at: datetime
+
+
+class HealthResponse(BaseModel):
+    status: str
+    db: str

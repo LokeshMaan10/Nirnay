@@ -1,0 +1,25 @@
+# Private planning files: never on GitHub
+AGENTS.md
+tasks/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+.venv-data/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+.next/
+
+# Data and models kept on the laptop
+data/raw/
+*.parquet
+*.duckdb

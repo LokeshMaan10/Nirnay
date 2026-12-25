@@ -1,0 +1,39 @@
+"""Settings, read from environment variables and backend/.env."""
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=ENV_FILE, env_file_encoding="utf-8", extra="ignore")
+
+    database_url: str | None = None
+    frontend_origins: str = "http://localhost:3000"
+
+    @property
+    def sqlalchemy_url(self) -> str | None:
+        """The database URL with the psycopg 3 driver named explicitly.
+
+        Neon hands out plain ``postgresql://`` URLs. SQLAlchemy would pick the
+        old psycopg2 driver for those, which we do not install.
+        """
+        url = (self.database_url or "").strip()
+        if not url:
+            return None
+        for prefix in ("postgresql://", "postgres://"):
+            if url.startswith(prefix):
+                return "postgresql+psycopg://" + url[len(prefix) :]
+        return url
+
+    @property
+    def origins(self) -> list[str]:
+        return [o.strip() for o in self.frontend_origins.split(",") if o.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
