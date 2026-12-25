@@ -1,0 +1,21 @@
+# Render Blueprint: the backend as one free web service.
+# See docs/DEPLOY.md. Values marked `sync: false` are typed into the Render
+# dashboard by the owner and never stored in this file.
+services:
+  - type: web
+    name: nirnay-api
+    runtime: python
+    plan: free
+    region: singapore # next to the Neon database; cannot be changed after creation
+    branch: main
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: alembic upgrade head && python scripts/seed_placeholder_customers.py && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: DATABASE_URL
+        sync: false
+      - key: FRONTEND_ORIGINS
+        sync: false

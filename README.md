@@ -4,10 +4,24 @@ Nirnay ("decision" in Hindi) is an AI servicing agent for a fictional card compa
 It is meant to complete low-risk card requests itself, send risky ones to a human
 reviewer with an ML risk score and its reasons, and record every decision.
 
-**Status: work in progress.** Only the backend foundation exists so far: an API
-that stores chat messages. Nothing is decided or acted on yet.
+**Status: work in progress.** Nothing is decided or acted on yet.
 
-## Run the backend locally (Windows, Git Bash)
+**Live demo:** not deployed yet.
+
+## What exists now
+
+- **Backend** (`backend/`): a FastAPI service with `GET /health`, `GET /customers`
+  and `POST /chat`. It saves each message to Postgres and returns a fixed reply.
+- **Chat page** (`frontend/`): a Next.js page where you pick a placeholder
+  customer and send messages.
+- **Deployment files**: `render.yaml`, a CI workflow, and the steps in
+  [docs/DEPLOY.md](docs/DEPLOY.md).
+
+## Run it locally (Windows, Git Bash)
+
+You need Python 3.11.9, Node 22 and a Postgres database. Use two terminals.
+
+Backend, at http://localhost:8000 (API docs at http://localhost:8000/docs):
 
 ```bash
 cd backend
@@ -20,13 +34,34 @@ python scripts/seed_placeholder_customers.py
 python -m uvicorn app.main:app --port 8000
 ```
 
-API docs are then at http://localhost:8000/docs.
+Chat page, at http://localhost:3000:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+The page expects the backend at `http://localhost:8000`. To use another address,
+copy `.env.example` to `.env.local` and set `NEXT_PUBLIC_API_URL`.
+
+If the database connection times out, your network may be blocking port 5432.
+Try another network.
 
 ## Tests
 
 ```bash
-cd backend
-pytest -v
+cd backend && ruff check . && pytest -v
+cd frontend && npm run lint && npm run build
 ```
 
-Tests marked `db` need `DATABASE_URL` and are skipped without it.
+Backend tests marked `db` need `DATABASE_URL` and are skipped without it. In CI
+they run against a temporary Postgres, and a skipped test fails the build.
+
+## Data
+
+The risk model, which is not built yet, will use data from Kaggle's
+[Home Credit Default Risk](https://www.kaggle.com/competitions/home-credit-default-risk)
+competition. The copy used here was downloaded from an unofficial Hugging Face
+mirror, `Rohanerk/home-credit-default-risk`. No dataset is included in this
+repository.
