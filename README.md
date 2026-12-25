@@ -14,6 +14,9 @@ reviewer with an ML risk score and its reasons, and record every decision.
   and `POST /chat`. It saves each message to Postgres and returns a fixed reply.
 - **Chat page** (`frontend/`): a Next.js page where you pick a placeholder
   customer and send messages.
+- **Data analysis** (`analysis/`): what is linked to loan default in the Home
+  Credit data, in two notebooks: [SQL queries](analysis/01_sql.ipynb) and
+  [EDA with two hypothesis tests](analysis/02_eda.ipynb).
 - **Deployment files**: `render.yaml`, a CI workflow, and the steps in
   [docs/DEPLOY.md](docs/DEPLOY.md).
 
@@ -47,6 +50,22 @@ copy `.env.example` to `.env.local` and set `NEXT_PUBLIC_API_URL`.
 
 If the database connection times out, your network may be blocking port 5432.
 Try another network.
+
+## Run the analysis
+
+Put `application_train.csv`, `bureau.csv` and `previous_application.csv` in
+`data/raw/home_credit/`, then from the project root:
+
+```bash
+py -3.11 -m venv .venv-analysis
+source .venv-analysis/Scripts/activate
+python -m pip install -r analysis/requirements.txt
+python analysis/make_split.py    # 70/15/15 split, before any analysis
+python analysis/load_data.py     # builds data/home_credit.duckdb
+jupyter lab analysis
+```
+
+The notebooks use the train split only and show grouped results only.
 
 ## Tests
 

@@ -10,6 +10,8 @@ tasks/
 # Python
 .venv/
 .venv-data/
+.venv-analysis/
+.ipynb_checkpoints/
 __pycache__/
 *.pyc
 .pytest_cache/
@@ -21,5 +23,6 @@ node_modules/
 
 # Data and models kept on the laptop
 data/raw/
+data/splits/
 *.parquet
 *.duckdb
