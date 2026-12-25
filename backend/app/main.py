@@ -5,7 +5,7 @@ from sqlalchemy.exc import InterfaceError, OperationalError
 
 from app.config import get_settings
 from app.db import DatabaseNotConfiguredError
-from app.routers import chat, health
+from app.routers import chat, customers, health
 
 app = FastAPI(title="Nirnay API", version="0.1.0")
 
@@ -26,4 +26,5 @@ for _exc in (OperationalError, InterfaceError, DatabaseNotConfiguredError):
     app.add_exception_handler(_exc, _database_unavailable)
 
 app.include_router(health.router)
+app.include_router(customers.router)
 app.include_router(chat.router)

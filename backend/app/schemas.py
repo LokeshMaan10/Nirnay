@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, ConfigDict, StringConstraints
 
 MessageText = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
@@ -22,6 +22,14 @@ class ChatResponse(BaseModel):
     message_id: int
     reply: str
     created_at: datetime
+
+
+class CustomerResponse(BaseModel):
+    # Lets FastAPI build this from a Customer row. Only these two fields leave the API.
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    label: str
 
 
 class HealthResponse(BaseModel):
