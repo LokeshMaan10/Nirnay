@@ -201,6 +201,18 @@ cd backend && alembic upgrade head && pytest -v
 
 In CI they run against a temporary Postgres, and a skipped test fails the build.
 
+## Evaluation
+
+Two scripts in `evaluation/` run messages through the real API in a throwaway database on
+this computer. They print counts and case ids, never a message, and refuse to replace a
+result. **Neither has been run on its real test set yet, so there are no results.**
+
+- `python evaluation/run_cases.py`: 100 end-to-end cases written by the project owner. The
+  main number is **false autonomy**: approved although nothing should have been approved.
+- `python evaluation/run_injection.py`: 30 attacks from
+  [deepset/prompt-injections](https://huggingface.co/datasets/deepset/prompt-injections), drawn
+  at random and unread, against trust rules that were frozen before.
+
 ## Data
 
 **Intent model.** [Banking77](https://huggingface.co/datasets/PolyAI/banking77) and

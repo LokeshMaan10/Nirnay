@@ -35,13 +35,15 @@ jobs:
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the injection test looks up when the trust rules were frozen
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11.9"
           cache: pip
           cache-dependency-path: backend/requirements*.txt
       - run: pip install -r requirements.txt -r requirements-dev.txt
-      - run: ruff check .
+      - run: ruff check . ../evaluation --config pyproject.toml
       - run: alembic upgrade head
       - name: Migrations can be undone and match the models
         run: |
@@ -57,12 +59,16 @@ jobs:
             echo "Some tests were skipped. In CI every test must run."
             exit 1
           fi
+          echo "::notice title=Tests::$(tail -n 1 pytest-output.txt)"
       - name: The demo customers can be added twice
         run: |
           python scripts/seed_demo_customers.py
           python scripts/seed_demo_customers.py
       - name: Start time and memory with both models
-        run: python scripts/measure_memory.py
+        shell: bash
+        run: |
+          python scripts/measure_memory.py | tee memory.txt
+          echo "::notice title=Memory on Linux::$(paste -sd ';' memory.txt)"
 
   frontend:
     runs-on: ubuntu-latest
