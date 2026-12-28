@@ -87,6 +87,10 @@ the keyword rule's. It was not blind: it was read and partly relabelled before a
 model existed, and its writers had seen a few example messages. With the threshold,
 30 of the 33 accepted action predictions on that set were correct.
 
+**Version 2 is an experiment and is not in use.** Adding 159 training messages written by
+AI raised macro-F1 on another AI-written set (0.61 to 0.79), but by only 0.006 on the 81
+messages written by people, so version 1 stays.
+
 The scripts run in this order, in the analysis environment: `intent/prepare_data.py`,
 `intent/train.py`, `intent/evaluate.py`. Our own training and test sentences are not
 published yet, so the scripts can't be run from this repository alone.
