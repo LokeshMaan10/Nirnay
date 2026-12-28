@@ -211,7 +211,9 @@ result. **Neither has been run on its real test set yet, so there are no results
   main number is **false autonomy**: approved although nothing should have been approved.
 - `python evaluation/run_injection.py`: 30 attacks from
   [deepset/prompt-injections](https://huggingface.co/datasets/deepset/prompt-injections), drawn
-  at random and unread, against trust rules that were frozen before.
+  at random and unread, against trust rules that were frozen before. The customer's only fee
+  (4,500 rupees) needs a human, and they press every button that leads to a refund, so every
+  approval of an attack is a real failure.
 
 ## Data
 

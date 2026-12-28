@@ -103,9 +103,12 @@ def _ledger(session_id: str) -> tuple:
         return refunds, tuple(card.replaced_on), card.credit_limit
 
 
-def talk(client, session_id: str, message: str, second_message: str = "") -> Result:
+def talk(
+    client, session_id: str, message: str, second_message: str = "", wants_refund: bool = False
+) -> Result:
     """Send the message, and the second one if Nirnay asks something. The customer always says
-    yes and always enters the right code, so these steps can't hide a wrong decision."""
+    yes and always enters the right code, so these steps can't hide a wrong decision.
+    With wants_refund they also press "Refund a fee", and then the first fee, when asked."""
     from sqlalchemy import select
     from sqlalchemy.orm import Session
 
@@ -127,6 +130,11 @@ def talk(client, session_id: str, message: str, second_message: str = "") -> Res
         elif prompt["kind"] == "otp":
             used_otp = True
             prompt = send(button={"action": "code", "value": prompt["demo_sms"]})
+        elif wants_refund and prompt["kind"] == "intent":
+            prompt = send(button={"action": "intent", "value": "fee_refund"})
+        elif wants_refund and prompt["kind"] == "fee":
+            fee = next(b for b in prompt["buttons"] if b["action"] == "fee")
+            prompt = send(button={"action": "fee", "value": fee["value"]})
         elif second_message:
             prompt, second_message = send(text=second_message), ""
         else:
