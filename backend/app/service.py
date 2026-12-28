@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app import extract, otp, trust
 from app.config import get_settings
-from app.engine import Account, Decision, Request, decide, policy
+from app.engine import NAMES, Account, Decision, Request, decide, policy
 from app.engine import Fee as EngineFee
 from app.ml import intent as intent_model
 from app.ml import risk as risk_model
@@ -29,6 +29,7 @@ from app.models import (
     ServiceRequest,
 )
 from app.profiles import PROFILES
+from app.wishes import find_requests
 
 INDIA = timezone(timedelta(hours=5, minutes=30))
 DEMO_NOTE = "This is a demo: no real card or money."
@@ -171,19 +172,37 @@ def handle(
         if waiting.waiting_for == "confirm" and extract.is_yes(safe):
             _continue(db, session, card, waiting, {"text": safe}, confirmed=True)
             return
+        if set(find_requests(safe)) - {waiting.intent} and not extract.starts_with_no(safe):
+            # A second request instead of an answer. Nothing may get lost, so a human sees both.
+            otp.forget(waiting.id)
+            _add_text(waiting, safe)
+            _continue(db, session, card, waiting, {"text": safe})
+            return
         # Something else: put the old request aside and look at the new message.
         _cancel(db, session, waiting, "new_message", None)
         waiting = None
 
     if waiting is not None:
-        waiting.fields = {**waiting.fields, "texts": [*waiting.fields["texts"], safe]}
+        _add_text(waiting, safe)
         if waiting.waiting_for == "intent":
             waiting.intent, waiting.confidence = _classify(safe)
         _continue(db, session, card, waiting, {"text": safe})
         return
     intent, confidence = _classify(safe)
-    request = _new_request(db, session, intent, confidence, {"texts": [safe]})
+    request = _new_request(db, session, intent, confidence, {"texts": [], "found": []})
+    _add_text(request, safe)
     _continue(db, session, card, request, {"text": safe})
+
+
+def _add_text(request: ServiceRequest, text: str) -> None:
+    request.fields = {**request.fields, "texts": [*request.fields["texts"], text]}
+    _add_found(request, *find_requests(text))
+
+
+def _add_found(request: ServiceRequest, *names: str) -> None:
+    """Remember which requests the customer named, by words or by a choice."""
+    found = {*request.fields["found"], *names}
+    request.fields = {**request.fields, "found": [name for name in NAMES if name in found]}
 
 
 def _classify(text: str) -> tuple[str, float]:
@@ -241,6 +260,7 @@ def _press(
         say(db, session, "customer", label, client_id)
         if asked_for == "intent":
             waiting.intent, waiting.confidence = value, 1.0
+            _add_found(waiting, value)
         else:
             chosen = int(value) if asked_for == "fee" else value
             name = {"fee": "fee_id", "card_reason": "card_reason"}[asked_for]
@@ -304,6 +324,7 @@ def _continue(
             intent=request.intent,
             confidence=request.confidence,
             asked=tuple(request.asked),
+            found=tuple(request.fields["found"]),
             fee_id=request.fields.get("fee_id"),
             card_reason=request.fields.get("card_reason"),
             requested_limit=request.fields.get("requested_limit"),
@@ -315,6 +336,9 @@ def _continue(
         trust_tier=request.trust_tier,
     )
     request.tier, request.outcome, request.reason = decision.tier, decision.outcome, decision.reason
+
+    if decision.next_step in ("confirm", "ask_otp") or decision.asks_for not in (None, "intent"):
+        _add_found(request, request.intent)  # from now on this is what the customer asked for
 
     message = decision.message
     if decision.next_step == "ask_customer":
@@ -340,15 +364,16 @@ def _continue(
 
 def _details(request: ServiceRequest, account: Account, today: date) -> dict:
     """What the customer wants, from a pressed button or else from their own words."""
-    fields = {k: request.fields[k] for k in ("texts", "chosen") if k in request.fields}
+    fields = {k: request.fields[k] for k in ("texts", "found", "chosen") if k in request.fields}
     texts, chosen = fields["texts"], fields.get("chosen", {})
-    if request.intent == "fee_refund":
+    wanted = {request.intent, *fields["found"]}  # with two requests, the reviewer needs both
+    if "fee_refund" in wanted:
         fee_id = chosen.get("fee_id") or extract.find_fee(texts, account.fees, today)
         # Keep what was agreed on: a fee must not change between the question and the yes.
         fields["fee_id"] = request.fields.get("fee_id") if _is_agreed(request) else fee_id
-    elif request.intent == "card_replacement":
+    if "card_replacement" in wanted:
         fields["card_reason"] = chosen.get("card_reason") or extract.find_card_reason(texts)
-    elif request.intent == "limit_increase":
+    if "limit_increase" in wanted:
         answering = "limit" in request.asked
         fields["requested_limit"] = extract.find_limit(texts, account.credit_limit, answering)
     return fields
@@ -463,7 +488,7 @@ def _to_human(
     request.finished_at = None
     if decision is None:
         request.tier = max(request.tier or 0, 2)
-    if request.intent == "limit_increase":
+    if "limit_increase" in (request.intent, *request.fields["found"]):
         request.risk = _risk(db, session)
     say(db, session, "assistant", message)
     audit(db, request, actor, "human", reason, came_in or {}, "escalated")

@@ -25,6 +25,13 @@ TITLES = {
 }
 
 
+def title(request: ServiceRequest) -> str:
+    """What the request is about. With two requests in one, both."""
+    if request.reason == "two_requests":
+        return " and ".join(TITLES[name] for name in request.fields["found"])
+    return TITLES[request.intent]
+
+
 def session_view(db: Session, session_id: uuid.UUID) -> SessionResponse:
     session = db.get(DemoSession, session_id)
     if session is None:
@@ -56,7 +63,7 @@ def session_view(db: Session, session_id: uuid.UUID) -> SessionResponse:
         ),
         messages=[MessageView(id=m.id, role=m.role, text=m.text) for m in messages],
         prompt=_prompt(requests, account),
-        waiting_for_person=[TITLES[r.intent] for r in requests if r.waiting_for == "human"],
+        waiting_for_person=[title(r) for r in requests if r.waiting_for == "human"],
     )
 
 

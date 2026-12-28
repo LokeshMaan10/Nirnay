@@ -150,15 +150,16 @@ def find_fee(texts: Sequence[str], fees: Sequence[Fee], today: date) -> int | No
 NEGATED = (
     r"\b(not|never|isn't|wasn't|hasn't|haven't|didn't|did not|nor)\s+(been\s+|yet\s+|get\s+)?"
     r"(lost|lose|stolen|damaged?|broken|break|swallowed|misplaced)\b"
+    r"|\b(kho|gum|chori|damage|toot)\s+nahin?\b"
 )
 # Checked in this order. "Card details stolen" must not be read as "card stolen".
-CARD_REASONS = {
-    "compromised": r"compromis\w*|hacked|cloned|skimm\w*|leaked|phish\w*|unauthori[sz]ed|fraud\w*"
-    r"|scam\w*|(details?|number|info\w*|data|cvv|pin|otp)\b.{0,30}\b(stolen|stole|taken|copied|shared"
-    r"|exposed|leaked)|(stole|stolen|copied|shared)\b.{0,20}\b(details?|number|info\w*|data|cvv|pin)"
-    r"|(some\s?one|some\s?body|stranger)\b.{0,20}\b(using|used|uses|knows|got)\b"
-    r"|(didn't|did not|never|not)\b.{0,10}\b(make|made|recogni[sz]e)\b.{0,30}"
-    r"\b(payments?|purchases?|transactions?|charges?)",
+CARD_PROBLEMS = {
+    "compromised": r"compromis\w*|hacked|cloned|skimm\w*|leaked|phish\w*"
+    r"|(details?|number|info\w*|data|cvv|pin|otp)\b.{0,30}"
+    r"\b(stolen|stole|taken|copied|shared|exposed|leaked)"
+    r"|(stole|stolen|copied|shared)\b.{0,20}\b(details?|number|info\w*|data|cvv|pin)"
+    r"|(some\s?one|some\s?body|stranger)\b.{0,20}\b(using|used|uses)"
+    r"|(has|have|having|knows|got)\W+(\w+\W+){0,2}(details?|number|cvv|pin)",
     "stolen": r"stolen|stole|theft|robbed|robbery|snatched|pickpocket\w*|thief|chori",
     "swallowed": r"swallow\w*|(machine|atm)\b.{0,25}\b(ate|eaten|kept|took|retained|captured)"
     r"|(stuck|trapped)\b.{0,20}\b(atm|machine)",
@@ -166,6 +167,17 @@ CARD_REASONS = {
     r"|kho gaya|gum ho gaya",
     "damaged": r"damaged?|broken?|broke|snapped|cracked|bent|torn|scratched|melted|chip\b.{0,20}\b"
     r"(not working|doesn't work|faulty|dead)|worn out|toot gaya|cut in half",
+}
+# Also a sign of stolen details once we know that it is about a card. Alone it proves nothing:
+# an angry customer may call a fee a fraud.
+SUSPICIOUS = (
+    r"unauthori[sz]ed|fraud\w*|scam\w*"
+    r"|(didn't|did not|never|not)\b.{0,10}\b(make|made|recogni[sz]e)\b.{0,30}"
+    r"\b(payments?|purchases?|transactions?|charges?)"
+)
+CARD_REASONS = {
+    **CARD_PROBLEMS,
+    "compromised": f"{CARD_PROBLEMS['compromised']}|{SUSPICIOUS}",
 }
 
 
@@ -227,6 +239,11 @@ YES = (
     r"|please|thanks|thank you)"
 )
 NO = r"(no|nope|nahi|cancel|stop|don't|do not|no thanks|please|it|thanks|thank you)"
+
+
+def starts_with_no(text: str) -> bool:
+    """ "No, I want a new card": what was asked before is off the table."""
+    return re.match(r"\W*(no|nope|nahin?)\b(?!\W+problem)", text, re.IGNORECASE) is not None
 
 
 def is_yes(text: str) -> bool:

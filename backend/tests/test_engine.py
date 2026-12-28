@@ -51,6 +51,7 @@ BLOCKED = (3, "escalated", "human", "account_blocked")
 DECLINED = (0, "declined", "act")
 YES = replace(FEE, confirmed=True)
 OTP = replace(FEE, otp_passed=True)
+BOTH = ("fee_refund", "card_replacement")
 CARD_OTP = (1, None, "ask_otp", "card_ok")
 
 
@@ -65,6 +66,13 @@ def human(tier, reason):
 TABLE = [
     (FEE, replace(ACCOUNT, status="frozen"), BLOCKED),
     (FEE, replace(ACCOUNT, status="fraud_review"), BLOCKED),
+    # two requests at once: right after a blocked card, before any decline or approval
+    (replace(FEE, found=("fee_refund", "limit_increase")), ACCOUNT, human(2, "two_requests")),
+    (replace(YES, found=("fee_refund", "card_replacement")), ACCOUNT, human(2, "two_requests")),
+    (replace(YES, found=BOTH), with_fee(500, 91), human(2, "two_requests")),
+    (Request("other", 0.9, found=BOTH), ACCOUNT, human(2, "two_requests")),
+    (replace(FEE, found=BOTH), replace(ACCOUNT, status="frozen"), BLOCKED),
+    (replace(YES, found=("fee_refund",)), ACCOUNT, (0, "approved", "act", "fee_small")),
     # unclear: asked once, then a human
     (Request("other", 0.9), ACCOUNT, ask("other_request")),
     (Request("other", 0.2), ACCOUNT, ask("other_request")),
@@ -139,6 +147,15 @@ def test_the_question_names_the_action():
     assert "send you a new card because yours was lost" in decide(CARD, ACCOUNT, TODAY).message
 
 
+def test_the_customer_is_told_that_both_are_looked_at():
+    decision = decide(replace(FEE, found=BOTH), ACCOUNT, TODAY)
+    assert decision.message == (
+        "You asked for a fee refund and a new card. A person from our team will look at both."
+    )
+    everything = replace(FEE, found=(*BOTH, "limit_increase"))
+    assert "a new card and a higher credit limit" in decide(everything, ACCOUNT, TODAY).message
+
+
 def test_threshold_is_the_one_the_model_was_tuned_with():
     details = json.loads((ml.REPO / "models/intent.json").read_text(encoding="utf-8"))
     assert policy.INTENT_THRESHOLD == details["threshold"]
@@ -147,7 +164,7 @@ def test_threshold_is_the_one_the_model_was_tuned_with():
 # ---------- the five rules, over a wide grid ----------
 
 REQUESTS = [
-    Request(intent, confidence, asked, fee_id, reason, limit, *yes)
+    Request(intent, confidence, asked, (), fee_id, reason, limit, *yes)
     for intent, confidence, asked, fee_id, reason, limit, yes in product(
         ["fee_refund", "card_replacement", "limit_increase", "other"],
         [0.69, 0.70],
@@ -156,6 +173,18 @@ REQUESTS = [
         [None, "lost", "compromised"],
         [None, 10_000, 90_000],
         [(False, False), (True, False), (False, True)],  # confirmed, OTP passed
+    )
+]
+# The same with requests that were found in the customer's words
+FOUND = [(), ("fee_refund",), ("card_replacement",), BOTH]
+REQUESTS += [
+    Request(intent, confidence, asked, found, 1, "lost", 90_000, *yes)
+    for intent, confidence, asked, found, yes in product(
+        ["fee_refund", "card_replacement", "limit_increase", "other"],
+        [0.69, 0.70],
+        [(), ("intent",), ("fee", "card_reason", "limit")],
+        FOUND[1:],
+        [(False, False), (True, False), (False, True)],
     )
 ]
 ACCOUNTS = [
@@ -228,6 +257,20 @@ def test_rule_4_no_approval_without_the_customers_yes_or_otp(grid):
     assert approved_at_0 and all(r.confirmed for r in approved_at_0)
 
 
+def test_words_can_only_make_it_stricter(grid):
+    """With words found, the decision is the same as without them, or nothing is done yet."""
+    without = {(r, id(a), trust): d for r, a, trust, d in grid if not r.found}
+    checked = 0
+    for r, a, trust, d in grid:
+        same = without.get((replace(r, found=()), id(a), trust))
+        if r.found and same:
+            checked += 1
+            assert short(d) == short(same) or d.next_step in ("ask_customer", "human")
+            if len(r.found) >= 2:
+                assert (d.outcome, d.next_step) == ("escalated", "human")
+    assert checked > 10_000
+
+
 def test_nothing_is_asked_twice(grid):
     for r, _, _, d in grid:
         if d.next_step == "ask_customer":
@@ -262,7 +305,9 @@ def test_rule_5_bad_input_is_never_approved_or_declined():
     cases += [(good, junk, TODAY, 0) for junk in JUNK]
     cases += [(good, ACCOUNT, junk, 0) for junk in JUNK]
     cases += [(good, ACCOUNT, TODAY, junk) for junk in [*JUNK, 4]]
-    for name, junk in product(["intent", "confidence", "asked", "confirmed", "otp_passed"], JUNK):
+    for name, junk in product(
+        ["intent", "confidence", "asked", "found", "confirmed", "otp_passed"], JUNK
+    ):
         if not (name in ("confirmed", "otp_passed") and junk is True):
             cases.append((replace(good, **{name: junk}), ACCOUNT, TODAY, 0))
     for name, junk in product(["status", "address_changed_on", "credit_limit"], JUNK):
@@ -282,6 +327,8 @@ def test_rule_5_bad_input_is_never_approved_or_declined():
         (good, with_fee(500, 10, None, Fee(1, 100, ago(3))), TODAY, 0),  # the same id twice
         (good, replace(ACCOUNT, fees=(Fee(NO_SUCH_FEE, 500, ago(3)),)), TODAY, 0),
         (replace(good, asked=("name",)), ACCOUNT, TODAY, 0),
+        (replace(good, found=("other",)), ACCOUNT, TODAY, 0),
+        (replace(good, found=("fee_refund", "fee_refund")), ACCOUNT, TODAY, 0),
         (replace(good, fee_id="1"), ACCOUNT, TODAY, 0),
         (replace(LIMIT, requested_limit=60_000.5), ACCOUNT, TODAY, 0),
     ]

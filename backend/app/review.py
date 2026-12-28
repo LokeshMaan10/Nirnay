@@ -13,7 +13,7 @@ from app.engine import Account
 from app.models import AuditLog, Card, Customer, DemoSession, Message, ServiceRequest
 from app.profiles import PROFILES, full_label
 from app.schemas import AuditView, CardView, FeeView, MessageView, QueueItem, ReviewDetail
-from app.view import TITLES
+from app.view import title
 
 TOKEN_SECONDS = 8 * 3600
 SUPPORT_LINE = "Decision support only. This band must not be the only reason to decline."
@@ -36,6 +36,7 @@ WHY = {
     "other_request": "The request is not about a fee, a new card or a limit.",
     "otp_expired": "The one-time code was too old.",
     "otp_failed": "The one-time code was wrong three times.",
+    "two_requests": "The customer asked for more than one thing.",
     "trust_check": "The trust check stopped it.",
 }
 TRUST = {
@@ -98,7 +99,7 @@ def queue(db: Session) -> list[QueueItem]:
     return [
         QueueItem(
             id=request.id,
-            title=TITLES[request.intent],
+            title=title(request),
             why=why(request),
             band=request.risk["band"] if request.risk else None,
             created_at=request.created_at,
@@ -117,6 +118,8 @@ def why(request: ServiceRequest) -> str:
 def _action(request: ServiceRequest, account: Account) -> str | None:
     """What "approve" would do, in words. None if it is not clear what to do."""
     fields = request.fields
+    if request.reason == "two_requests":
+        return None  # one button can't do two things, and must not hide that one is left
     if request.intent == "fee_refund":
         fee = next((f for f in account.fees if f.id == fields.get("fee_id")), None)
         return f"Refund: {service.fee_label(fee)}" if fee else None
@@ -167,7 +170,7 @@ def detail(db: Session, request_id: int) -> ReviewDetail:
     is_open = request.waiting_for == "human"
     return ReviewDetail(
         id=request.id,
-        title=TITLES[request.intent],
+        title=title(request),
         why=why(request),
         customer=full_label(customer.profile) if customer.profile in PROFILES else customer.label,
         card=CardView(
@@ -184,7 +187,7 @@ def detail(db: Session, request_id: int) -> ReviewDetail:
         action=action,
         obstacle=_obstacle(db, request, account) if action and is_open else None,
         buttons=([] if not is_open else ["approve", "decline"] if action else ["close"]),
-        is_limit_increase=request.intent == "limit_increase",
+        is_limit_increase="limit_increase" in (request.intent, *request.fields["found"]),
         risk=request.risk,
         support_line=SUPPORT_LINE if request.risk else None,
         outcome=request.outcome,
@@ -237,6 +240,8 @@ def act(db: Session, request_id: int, action: str, note: str) -> None:
         message, outcome = "A person looked at your request and declined it.", "declined"
     else:
         message, outcome = "A person looked at your request and closed it.", "closed"
+        if request.reason == "two_requests":
+            message += " If you still need something, please send one request at a time."
 
     request.outcome, request.review_note = outcome, note
     request.waiting_for, request.finished_at = None, service.now()

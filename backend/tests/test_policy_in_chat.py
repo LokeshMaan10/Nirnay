@@ -115,6 +115,64 @@ def test_a_human_decides(start, understand, profile, intent, text, reason, tier)
     assert len(chat.view["waiting_for_person"]) == 1 and chat.prompt is None
 
 
+# ---------- two requests at once ----------
+
+
+def test_two_requests_in_one_message(start, understand):
+    understand("fee_refund")
+    chat = start("small_fee")
+    chat.say("refund my late fee, and my card was stolen")
+    request = chat.requests[0]
+    assert (request.waiting_for, request.tier, request.reason) == ("human", 2, "two_requests")
+    assert "a fee refund and a new card" in chat.reply and "look at both" in chat.reply
+    assert chat.view["waiting_for_person"] == ["Fee refund and New card"]
+    assert chat.audit[0].input["found"] == ["fee_refund", "card_replacement"]
+    assert chat.audit[0].policy_version == "1.1"
+    assert chat.fees[0].refunded_on is None and chat.card.replaced_on == []
+
+
+@pytest.mark.parametrize(
+    ("intent", "profile", "first", "answer"),
+    [
+        ("other", "small_fee", "good morning, my late fee is wrong", "my card was stolen too"),
+        ("fee_refund", "two_fees", "refund my fee", "the late one, and raise my limit"),
+        ("fee_refund", "two_fees", "it is about money", "oh, and I lost my card"),
+        ("card_replacement", "small_fee", "send me a new card", "lost it. Refund my fee as well"),
+        ("limit_increase", "small_fee", "raise my limit", "to 90,000, and I lost my card"),
+        ("fee_refund", "small_fee", "refund my fee", "yes, and I lost my card"),  # confirm
+        ("card_replacement", "small_fee", "I lost my card", "also refund my fee"),  # code
+    ],
+)
+def test_the_second_request_comes_in_an_answer(start, understand, intent, profile, first, answer):
+    understand(intent)
+    chat = start(profile)
+    chat.say(first)
+    assert chat.prompt is not None
+    chat.say(answer)
+    assert [r.reason for r in chat.requests] == ["two_requests"]
+    assert chat.requests[0].waiting_for == "human" and chat.prompt is None
+    assert all(fee.refunded_on is None for fee in chat.fees) and chat.card.replaced_on == []
+
+
+def test_pressing_a_type_does_not_hide_the_other_request(start, understand):
+    understand("other")
+    chat = start("small_fee")
+    chat.say("my card was stolen")
+    if chat.prompt["kind"] == "intent":
+        chat.press("intent", "fee_refund")
+        assert chat.requests[0].reason == "two_requests"
+
+
+def test_no_and_something_else_is_a_new_request(start, understand):
+    understand("fee_refund")
+    chat = start("small_fee")
+    chat.say("refund my late fee")
+    understand("card_replacement")
+    chat.say("no, I lost my card")
+    assert [r.outcome for r in chat.requests] == ["cancelled", None]
+    assert chat.prompt["kind"] == "otp"
+
+
 def test_fraud_review_goes_to_a_human(start, understand):
     understand("fee_refund")
     chat = start("small_fee")

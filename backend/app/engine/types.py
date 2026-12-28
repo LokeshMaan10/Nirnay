@@ -33,6 +33,8 @@ class Request:
     intent: str  # fee_refund, card_replacement, limit_increase or other
     confidence: float
     asked: tuple[str, ...] = ()  # what we asked already: intent, fee, card_reason, limit
+    # Requests that the customer's words or choices name. They can stop an action, never start one.
+    found: tuple[str, ...] = ()
     fee_id: int | None = None  # None: it is unclear which fee is meant
     card_reason: str | None = None
     requested_limit: int | None = None

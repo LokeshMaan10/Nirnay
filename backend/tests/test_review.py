@@ -184,6 +184,24 @@ def test_unclear_requests_can_only_be_closed(start, understand, reviewer):
 
 
 @pytest.mark.db
+def test_two_requests_show_both_and_can_only_be_closed(start, understand, reviewer):
+    understand("fee_refund")
+    chat = start("new_address")
+    chat.say("someone stole my card details. Also raise my limit to 90,000")
+    request_id = chat.requests[0].id
+    item = next(i for i in reviewer.queue() if i["id"] == request_id)
+    assert item["title"] == "New card and Higher credit limit" and item["band"] == "High"
+    body = reviewer.open(request_id)
+    assert body["why"] == "The customer asked for more than one thing."
+    assert body["buttons"] == ["close"] and body["risk"]["band"] == "High"
+    assert reviewer.act(request_id, "approve").status_code == 409
+    assert reviewer.act(request_id, "close").status_code == 200
+    view = chat.client.get(f"/sessions/{chat.id}").json()
+    assert "one request at a time" in view["messages"][-1]["text"]
+    assert chat.card.replaced_on == [] and chat.card.credit_limit == 40_000
+
+
+@pytest.mark.db
 def test_a_note_is_required(start, understand, reviewer):
     understand("fee_refund")
     chat = start("large_fee")

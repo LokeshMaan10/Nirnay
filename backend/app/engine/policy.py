@@ -4,7 +4,10 @@ Every number of the policy, in one place. Change VERSION whenever a number chang
 saved with each decision, so an old decision can still be explained later.
 """
 
-VERSION = "1.0"
+VERSION = "1.1"
+
+# Version 1.1: a customer who asks for this many different things at once gets a human.
+REQUESTS_FOR_HUMAN = 2
 
 # Below this confidence the customer is asked what they want. Same value as in models/intent.json.
 INTENT_THRESHOLD = 0.70

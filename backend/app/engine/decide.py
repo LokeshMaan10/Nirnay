@@ -16,6 +16,13 @@ INTENTS = ("fee_refund", "card_replacement", "limit_increase", "other")
 STATUSES = ("active", "frozen", "fraud_review")
 QUESTIONS = ("intent", "fee", "card_reason", "limit")
 
+# The three things Nirnay can do, as they are called in a question.
+NAMES = {
+    "fee_refund": "a fee refund",
+    "card_replacement": "a new card",
+    "limit_increase": "a higher credit limit",
+}
+
 HUMAN = "A person from our team will look at your request."
 ASK_HUMAN = "If you disagree, you can ask a person to look at it."
 WHAT = "Is this about a fee refund, a new card or a higher credit limit?"
@@ -44,6 +51,7 @@ TO_HUMAN = (
     "bad_input",
     "trust_check",
     "account_blocked",
+    "two_requests",
     "fee_large",
     "card_compromised",
     "card_address_changed",
@@ -73,7 +81,8 @@ def decide(
     if outcome == "escalated":
         # The risk is only passed on to the reviewer. No rule reads it.
         shown_risk = risk if request.intent == "limit_increase" else None
-        return _decision(tier, outcome, "human", reason, HUMAN, risk=shown_risk)
+        text = _several(request.found) if reason == "two_requests" else HUMAN
+        return _decision(tier, outcome, "human", reason, text, risk=shown_risk)
     if outcome == "needs_info":
         thing, question = ASK[reason]
         return _decision(tier, outcome, "ask_customer", reason, question, asks_for=thing)
@@ -101,6 +110,15 @@ def done(request: Request, account: Account) -> str:
     return "Done. A new card is on its way to the address on your account."
 
 
+def _several(found: tuple[str, ...]) -> str:
+    names = [NAMES[name] for name in found]
+    them = "both" if len(names) == 2 else "all of them"
+    return (
+        f"You asked for {', '.join(names[:-1])} and {names[-1]}. "
+        f"A person from our team will look at {them}."
+    )
+
+
 def _find(request: Request, account: Account) -> Fee | None:
     return next((fee for fee in account.fees if fee.id == request.fee_id), None)
 
@@ -113,6 +131,8 @@ def _policy(request: Request, account: Account, today: date) -> tuple[int, str, 
     """The table from the policy: tier, outcome, reason. The first rule that fits counts."""
     if account.status != "active":
         return 3, "escalated", "account_blocked"
+    if len(request.found) >= policy.REQUESTS_FOR_HUMAN:
+        return 2, "escalated", "two_requests"
     if request.intent == "other":
         return 3, "needs_info", "other_request"
     if request.confidence < policy.INTENT_THRESHOLD:
@@ -197,6 +217,9 @@ def _is_valid(request: Request, account: Account, today: date, trust_tier: int) 
         and 0 <= request.confidence <= 1
         and type(request.asked) is tuple
         and all(thing in QUESTIONS for thing in request.asked)
+        and type(request.found) is tuple
+        and all(name in NAMES for name in request.found)
+        and len(set(request.found)) == len(request.found)
         and type(request.confirmed) is bool
         and type(request.otp_passed) is bool
         and (request.fee_id is None or whole(request.fee_id))
