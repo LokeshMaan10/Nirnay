@@ -1,0 +1,27 @@
+{
+  "status": "experiment, not in use",
+  "qualifies": false,
+  "checks": {
+    "human_gain": false,
+    "no_more_wrong_actions": true,
+    "public_drop": true
+  },
+  "threshold": 0.75,
+  "settings": {
+    "option": "A",
+    "features": "words",
+    "C": 10
+  },
+  "classes": [
+    "fee_refund",
+    "card_replacement",
+    "limit_increase",
+    "other"
+  ],
+  "training_rows": 2428,
+  "scikit_learn": "1.9.1",
+  "date": "2026-12-28",
+  "public_validation_macro_f1": 0.9549,
+  "human_validation_macro_f1": 0.809,
+  "note": "Human validation was used to choose this model. It is not a test score."
+}
