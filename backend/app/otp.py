@@ -50,8 +50,9 @@ def hide(text: str, requests: list[tuple[int, str]]) -> str:
     if not requests:
         return text
     # Every run of six digits, also with spaces or dashes in between, and inside longer numbers.
-    for match in list(re.finditer(r"(?=(\d(?:[\s.\-]*\d){5}))", text))[:200]:
-        digits = re.sub(r"\D", "", match[1])
+    found = {match[1] for match in re.finditer(r"(?=(\d(?:[\s.\-]*\d){5}))", text)}
+    for written in found:
+        digits = re.sub(r"\D", "", written)
         if any(is_right(request_id, digits, saved) for request_id, saved in requests):
-            text = text.replace(match[1], "[code]")
+            text = text.replace(written, "[code]")
     return text

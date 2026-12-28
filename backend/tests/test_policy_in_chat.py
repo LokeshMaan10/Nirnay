@@ -274,6 +274,8 @@ def test_a_code_belongs_to_one_request():
     saved, _ = otp.create(-1, now)
     code = otp.demo_sms(-1, now)
     assert otp.is_right(-1, code, saved) and not otp.is_right(-2, code, saved)
+    long_text = "7" * 1900 + f" {code}"
+    assert otp.hide(long_text, [(-1, saved)]).endswith("7 [code]")
     assert code not in saved and otp.demo_sms(-1, now + otp.VALID_FOR) is None
     otp.forget(-1)
 
