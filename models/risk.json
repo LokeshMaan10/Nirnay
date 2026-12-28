@@ -1,0 +1,103 @@
+{
+ "purpose": "Decision support for a human reviewer. Orders the queue, decides nothing.",
+ "numbers": [
+  "EXT_SOURCE_1",
+  "EXT_SOURCE_2",
+  "EXT_SOURCE_3",
+  "AMT_INCOME_TOTAL",
+  "years_employed",
+  "not_employed",
+  "has_bureau_record",
+  "bureau_loans",
+  "bureau_active_loans",
+  "bureau_any_overdue",
+  "years_since_newest_loan",
+  "debt_to_credit",
+  "has_earlier_application",
+  "earlier_applications",
+  "refused_share",
+  "latest_refused",
+  "years_since_latest_application",
+  "AMT_REQ_CREDIT_BUREAU_YEAR",
+  "external_average",
+  "external_lowest",
+  "external_highest",
+  "external_missing",
+  "total_debt",
+  "total_credit",
+  "debt_to_income",
+  "highest_past_overdue",
+  "times_prolonged",
+  "closed_share",
+  "loans_last_year",
+  "years_since_oldest_loan",
+  "loan_types",
+  "cards",
+  "active_cards",
+  "card_debt_to_limit",
+  "approved_share",
+  "cancelled_share",
+  "applications_last_year",
+  "refusals_last_2_years",
+  "years_since_latest_refusal",
+  "granted_to_asked",
+  "card_applications"
+ ],
+ "categories": {
+  "latest_status": [
+   "Approved",
+   "Canceled",
+   "Refused",
+   "Unused offer"
+  ],
+  "latest_reject_reason": [
+   "CLIENT",
+   "HC",
+   "LIMIT",
+   "SCO",
+   "SCOFR",
+   "SYSTEM",
+   "VERIF",
+   "XAP",
+   "XNA"
+  ],
+  "latest_yield_group": [
+   "XNA",
+   "high",
+   "low_action",
+   "low_normal",
+   "middle"
+  ],
+  "latest_product": [
+   "Cards",
+   "Cars",
+   "Cash",
+   "POS",
+   "XNA"
+  ]
+ },
+ "bands": {
+  "low_below": 0.054133993054242685,
+  "high_from": 0.12086083479737095
+ },
+ "setting": {
+  "num_leaves": 15,
+  "learning_rate": 0.022848399518312433,
+  "min_child_samples": 200,
+  "bagging_fraction": 0.7946633323352641,
+  "feature_fraction": 0.6944241966127125,
+  "lambda_l1": 5.640346959057651,
+  "lambda_l2": 0.36282383981481864,
+  "trees": 797
+ },
+ "versions": {
+  "numpy": "2.4.6",
+  "lightgbm": "4.7.0"
+ },
+ "date": "2026-12-28",
+ "validation": {
+  "roc_auc": 0.7534,
+  "pr_auc": 0.2299,
+  "brier": 0.0684
+ }
+}
