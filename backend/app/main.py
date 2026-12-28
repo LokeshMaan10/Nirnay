@@ -9,7 +9,7 @@ from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
 from app.config import get_settings
 from app.db import DatabaseNotConfiguredError
 from app.ml import load_models
-from app.routers import chat, customers, health
+from app.routers import chat, customers, health, review
 from app.service import NotFound, NotPossible
 
 log = logging.getLogger("uvicorn.error")
@@ -60,3 +60,4 @@ def _not_possible(request: Request, exc: Exception) -> JSONResponse:
 app.include_router(health.router)
 app.include_router(customers.router)
 app.include_router(chat.router)
+app.include_router(review.router)

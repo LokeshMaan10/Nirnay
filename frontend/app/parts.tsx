@@ -1,0 +1,62 @@
+// Small pieces that the chat page and the reviewer page share.
+
+import { useEffect, useRef, useState } from "react";
+import type { Card, Message } from "@/lib/api";
+
+const SLOW_AFTER_MS = 3000;
+
+export function Messages({ messages }: { messages: Message[] }) {
+  // Keep the newest message in view once the list is long enough to scroll.
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const list = listRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
+  }, [messages]);
+
+  return (
+    <ul ref={listRef} className="messages" aria-live="polite" aria-label="Messages">
+      {messages.length === 0 && <li className="empty">No messages yet.</li>}
+      {messages.map((m) => (
+        <li key={m.id} className={m.role}>
+          <span className="who">{m.role === "customer" ? "Customer" : "Nirnay"}</span>
+          {m.text}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function CardFacts({ card }: { card: Card }) {
+  return (
+    <dl className="facts">
+      <dt>Card</dt>
+      <dd>{card.status}</dd>
+      <dt>Credit limit</dt>
+      <dd>{card.credit_limit.toLocaleString("en-IN")} rupees</dd>
+      <dt>Fees</dt>
+      <dd>
+        {card.fees.length === 0 && "none"}
+        {card.fees.map((fee, i) => (
+          <div key={i}>
+            {fee.label}
+            {fee.refunded && " (refunded)"}
+          </div>
+        ))}
+      </dd>
+    </dl>
+  );
+}
+
+// Shown while a request runs, but only says something after three seconds.
+export function SlowNotice() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  return slow ? (
+    <p className="slow" role="status">
+      Waking the server, this can take up to a minute
+    </p>
+  ) : null;
+}

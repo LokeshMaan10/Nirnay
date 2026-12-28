@@ -57,6 +57,12 @@ jobs:
             echo "Some tests were skipped. In CI every test must run."
             exit 1
           fi
+      - name: The demo customers can be added twice
+        run: |
+          python scripts/seed_demo_customers.py
+          python scripts/seed_demo_customers.py
+      - name: Start time and memory with both models
+        run: python scripts/measure_memory.py
 
   frontend:
     runs-on: ubuntu-latest

@@ -1,6 +1,7 @@
 """Request and response shapes. FastAPI validates against these automatically."""
 
 import uuid
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -90,6 +91,70 @@ class SessionResponse(BaseModel):
     messages: list[MessageView]
     prompt: PromptView | None
     waiting_for_person: list[str]
+
+
+# ---------- reviewer page ----------
+
+
+class LoginRequest(BaseModel):
+    password: Annotated[str, StringConstraints(min_length=1, max_length=200)]
+
+
+class LoginResponse(BaseModel):
+    token: str
+    expires_at: int
+
+
+class QueueItem(BaseModel):
+    id: int
+    title: str
+    why: str
+    band: str | None
+    created_at: datetime
+
+
+class RiskView(BaseModel):
+    """Band and reasons. There is no field for the probability on purpose."""
+
+    band: str
+    raises: list[str]
+    lowers: list[str]
+    note: str | None
+
+
+class AuditView(BaseModel):
+    created_at: datetime
+    actor: str
+    reason: str
+    next_step: str
+    outcome: str | None
+    tier: int
+    trust_reason: str | None
+    note: str | None
+
+
+class ReviewDetail(BaseModel):
+    id: int
+    title: str
+    why: str
+    customer: str
+    card: CardView
+    address_changed_on: date | None
+    replaced_on: list[date]
+    messages: list[MessageView]
+    action: str | None  # what "approve" would do
+    obstacle: str | None  # why that is not possible any more
+    buttons: list[str]  # approve and decline, or close, or nothing when it is finished
+    is_limit_increase: bool
+    risk: RiskView | None
+    support_line: str | None
+    outcome: str | None
+    audit: list[AuditView]
+
+
+class ReviewAction(BaseModel):
+    action: Literal["approve", "decline", "close"]
+    note: MessageText
 
 
 class CustomerResponse(BaseModel):

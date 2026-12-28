@@ -1,26 +1,34 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { type Customer, getCustomers, sendMessage } from "@/lib/api";
+import {
+  type Act,
+  act,
+  ApiError,
+  type ChatSession,
+  type Customer,
+  getCustomers,
+  getSession,
+  startSession,
+} from "@/lib/api";
+import { CardFacts, Messages, SlowNotice } from "./parts";
 
 const MAX_LENGTH = 2000;
-const SLOW_AFTER_MS = 3000;
+const CHECK_EVERY_MS = 15_000;
+const CHECKS = 40; // 10 minutes
 
-type Message = { id: number; role: "customer" | "assistant"; text: string };
-
+// The server decides what is shown: messages, buttons, the code box. This page only draws it.
 export default function Chat() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [customerId, setCustomerId] = useState<number | null>(null);
-  const [conversationId, setConversationId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [session, setSession] = useState<ChatSession | null>(null);
   const [text, setText] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(true);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [sending, setSending] = useState(false);
-  // The id of a message that failed. Sending the same text again keeps the id, so the
-  // server can tell that it is the same message and saves it only once.
-  const failed = useRef<{ text: string; id: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // An action that got no answer. Doing the same again keeps its id, so the server can
+  // tell that it is the same one and handles it only once.
+  const failed = useRef<{ what: string; id: string } | null>(null);
 
   // Fill the dropdown on first load, and again when "Try again" is pressed.
   useEffect(() => {
@@ -36,108 +44,180 @@ export default function Chat() {
         if (!ignore) setError(e.message);
       })
       .finally(() => {
-        if (!ignore) setLoading(false);
+        if (!ignore) setBusy(false);
       });
     return () => {
       ignore = true;
     };
   }, [loadAttempt]);
 
-  // Keep the newest message in view once the list is long enough to scroll.
-  const listRef = useRef<HTMLUListElement>(null);
+  // While a person has to decide, look for news every 15 seconds, for at most 10 minutes.
+  const sessionId = session?.session_id;
+  const isWaiting = (session?.waiting_for_person.length ?? 0) > 0;
   useEffect(() => {
-    const list = listRef.current;
-    if (list) list.scrollTop = list.scrollHeight;
-  }, [messages]);
+    if (!sessionId || !isWaiting) return;
+    let checks = 0;
+    const timer = setInterval(() => {
+      checks += 1;
+      if (checks >= CHECKS) clearInterval(timer);
+      getSession(sessionId)
+        .then((news) => setSession((now) => newer(now, news)))
+        .catch(() => {}); // the next check may work
+    }, CHECK_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [sessionId, isWaiting]);
 
-  function retryLoad() {
+  async function start() {
+    if (customerId === null) return;
+    setBusy(true);
     setError(null);
-    setLoading(true);
-    setLoadAttempt((n) => n + 1);
-  }
-
-  function changeCustomer(id: number) {
-    setCustomerId(id);
-    setConversationId(null); // the next message starts a new conversation
-    setMessages([]);
-    setError(null);
-  }
-
-  const trimmed = text.trim();
-  const canSend = customerId !== null && trimmed !== "" && !sending;
-
-  async function send() {
-    if (customerId === null || !canSend) return;
-    const mine: Message = { id: Date.now(), role: "customer", text: trimmed };
-    setMessages((list) => [...list, mine]);
-    const clientId = failed.current?.text === trimmed ? failed.current.id : crypto.randomUUID();
-    failed.current = null;
-    setText("");
-    setError(null);
-    setSending(true);
     try {
-      const answer = await sendMessage(customerId, conversationId, trimmed, clientId);
-      setConversationId(answer.conversation_id);
-      setMessages((list) => [
-        ...list,
-        { id: mine.id + 0.5, role: "assistant", text: answer.reply },
-      ]);
+      setSession(await startSession(customerId));
+      setText("");
+      failed.current = null;
     } catch (e) {
-      // Take the message back out of the list and into the box, ready to resend.
-      setMessages((list) => list.filter((m) => m.id !== mine.id));
-      setText(trimmed);
-      failed.current = { text: trimmed, id: clientId };
       setError((e as Error).message);
     } finally {
-      setSending(false);
+      setBusy(false);
     }
   }
 
-  return (
-    <>
-      <label htmlFor="customer">Customer</label>
-      <select
-        id="customer"
-        value={customerId ?? ""}
-        disabled={customers.length === 0 || sending}
-        onChange={(e) => changeCustomer(Number(e.target.value))}
-      >
-        {customers.length === 0 && (
-          <option value="">{loading ? "Loading customers…" : "No customers"}</option>
-        )}
-        {customers.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.label}
-          </option>
-        ))}
-      </select>
+  async function send(what: Act) {
+    if (!session || busy) return;
+    const key = JSON.stringify(what);
+    const id = failed.current?.what === key ? failed.current.id : crypto.randomUUID();
+    failed.current = null;
+    setBusy(true);
+    setError(null);
+    try {
+      setSession(await act(session.session_id, id, what));
+      if ("text" in what) setText("");
+    } catch (e) {
+      setError((e as Error).message);
+      if (e instanceof ApiError && e.status === 409) {
+        // The page was behind. Show how things are now.
+        getSession(session.session_id).then(setSession, () => {});
+      } else {
+        failed.current = { what: key, id };
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
 
-      <ul ref={listRef} className="messages" aria-live="polite" aria-label="Messages">
-        {messages.length === 0 && <li className="empty">No messages yet.</li>}
-        {messages.map((m) => (
-          <li key={m.id} className={m.role}>
-            <span className="who">{m.role === "customer" ? "You" : "Nirnay"}</span>
-            {m.text}
-          </li>
-        ))}
-      </ul>
+  const problem = error && (
+    <p className="error" role="alert">
+      {error}
+    </p>
+  );
 
-      {(loading || sending) && <SlowNotice />}
-      {error && (
-        <p className="error" role="alert">
-          {error}{" "}
+  if (!session) {
+    return (
+      <>
+        <label htmlFor="customer">Choose an invented customer</label>
+        <select
+          id="customer"
+          value={customerId ?? ""}
+          disabled={customers.length === 0 || busy}
+          onChange={(e) => setCustomerId(Number(e.target.value))}
+        >
           {customers.length === 0 && (
-            <button type="button" onClick={retryLoad}>
+            <option value="">{busy ? "Loading customers…" : "No customers"}</option>
+          )}
+          {customers.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+        <p className="buttons">
+          <button type="button" disabled={customerId === null || busy} onClick={() => void start()}>
+            Start chat
+          </button>
+          {!busy && customers.length === 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setBusy(true);
+                setLoadAttempt((n) => n + 1);
+              }}
+            >
               Try again
             </button>
           )}
         </p>
+        {busy && <SlowNotice />}
+        {problem}
+      </>
+    );
+  }
+
+  const prompt = session.prompt;
+  const trimmed = text.trim();
+  return (
+    <>
+      <div className="row">
+        <strong>{session.customer}</strong>
+        <span className="buttons">
+          <button type="button" className="quiet" disabled={busy} onClick={() => void start()}>
+            Start again
+          </button>
+          <button
+            type="button"
+            className="quiet"
+            disabled={busy}
+            onClick={() => {
+              setSession(null);
+              setError(null);
+            }}
+          >
+            Other customer
+          </button>
+        </span>
+      </div>
+      <CardFacts card={session.card} />
+      <Messages messages={session.messages} />
+
+      {session.waiting_for_person.length > 0 && (
+        <p className="waiting" role="status">
+          Waiting for a person: {session.waiting_for_person.join(", ")}. The answer will appear
+          here.
+        </p>
       )}
+
+      {prompt?.kind === "otp" && (
+        // The key gives every request its own empty box.
+        <CodeBox
+          key={session.messages.length}
+          sms={prompt.demo_sms}
+          busy={busy}
+          onSend={(code) => void send({ button: { action: "code", value: code } })}
+        />
+      )}
+      {prompt && prompt.buttons.length > 0 && (
+        <p className="buttons">
+          {prompt.buttons.map((b) => (
+            <button
+              key={b.action + b.value}
+              type="button"
+              className={["no", "person"].includes(b.action) ? "quiet" : undefined}
+              disabled={busy}
+              onClick={() => void send({ button: { action: b.action, value: b.value } })}
+            >
+              {b.label}
+            </button>
+          ))}
+        </p>
+      )}
+
+      {busy && <SlowNotice />}
+      {problem}
 
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void send();
+          if (trimmed) void send({ text: trimmed });
         }}
       >
         <label htmlFor="text">Message</label>
@@ -151,7 +231,7 @@ export default function Chat() {
             // Enter sends, Shift+Enter makes a new line.
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              void send();
+              if (trimmed) void send({ text: trimmed });
             }
           }}
         />
@@ -159,7 +239,7 @@ export default function Chat() {
           <span className="count">
             {text.length} / {MAX_LENGTH}
           </span>
-          <button type="submit" disabled={!canSend}>
+          <button type="submit" disabled={trimmed === "" || busy}>
             Send
           </button>
         </div>
@@ -168,16 +248,46 @@ export default function Chat() {
   );
 }
 
-// Shown while a request runs, but only says something after three seconds.
-function SlowNotice() {
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
-    return () => clearTimeout(timer);
-  }, []);
-  return slow ? (
-    <p className="slow" role="status">
-      Waking the server, this can take up to a minute
-    </p>
-  ) : null;
+// A slow check must not replace what the customer has done in the meantime.
+function newer(now: ChatSession | null, news: ChatSession): ChatSession | null {
+  if (now?.session_id !== news.session_id) return now;
+  return news.messages.length >= now.messages.length ? news : now;
+}
+
+function CodeBox(props: { sms: string | null; busy: boolean; onSend: (code: string) => void }) {
+  const [code, setCode] = useState("");
+  return (
+    <form
+      className="code"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (code.length === 6) props.onSend(code);
+      }}
+    >
+      <p className="sms">
+        <span className="who">Demo SMS</span>
+        {props.sms ? (
+          <>
+            Your code is <strong>{props.sms}</strong>. It works for 5 minutes.
+          </>
+        ) : (
+          "This code is too old."
+        )}
+      </p>
+      <label htmlFor="code">Code</label>
+      <div className="row">
+        <input
+          id="code"
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={6}
+          value={code}
+          onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+        />
+        <button type="submit" disabled={code.length !== 6 || props.busy}>
+          Send code
+        </button>
+      </div>
+    </form>
+  );
 }

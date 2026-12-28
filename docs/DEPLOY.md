@@ -26,14 +26,15 @@ You don't create any tables. The backend does that when it starts.
 1. In the Render dashboard choose **New > Blueprint** and connect the GitHub
    repository. Render finds `render.yaml` and shows one free web service,
    `nirnay-api`, in Singapore. Check the region: it cannot be changed later.
-2. Fill in the two values it asks for:
+2. Fill in the values it asks for:
    - `DATABASE_URL`: the main-branch string from step 1
    - `FRONTEND_ORIGINS`: `http://localhost:3000` for now; step 4 replaces it
+   - `REVIEWER_PASSWORD`: a new, long password for the reviewer page
 3. Apply, and wait for the service to be **Live**. The log should show the
-   migration running and `inserted 3 placeholder customers`.
+   migrations running and `8 invented demo customers are ready`.
 4. Copy the service address, which looks like `https://<name>.onrender.com`.
-5. Open `<that address>/health`. It must show `{"status":"ok","db":"ok"}`.
-   `"db":"down"` means `DATABASE_URL` is wrong.
+5. Open `<that address>/health`. It must show `"db":"ok"`, and
+   `"ok"` for both models. `"db":"down"` means `DATABASE_URL` is wrong.
 
 ## 3. Vercel: the page
 
@@ -58,23 +59,53 @@ Until this is done, the browser blocks the page's requests and the page says the
 service is unavailable. Vercel's per-commit preview addresses are not in the
 list, so use the production address.
 
-## 5. Check that Phase 1 is done
+## 5. Updating a service that already exists
 
-1. Open the Vercel address. The first request can take about a minute, because
+Render only asks for `sync: false` values when a Blueprint is created
+([Render's docs](https://render.com/docs/blueprint-spec)). So a new value has to
+be added by hand, **before** the new version is merged into `main`:
+
+1. Open the Render dashboard, then the service `nirnay-api`, then
+   **Environment** in the menu on the left.
+2. Choose **Add Environment Variable**. Name: `REVIEWER_PASSWORD`. Value: a new,
+   long password that you use nowhere else.
+3. Add a second one. Name: `SESSION_SECRET`. Value: choose **Generate**, or paste
+   the output of `python -c "import secrets; print(secrets.token_hex(32))"`.
+   Render's docs only suggest that it would create this one by itself.
+4. Save.
+
+If one of the two is missing, `/review` says it is switched off. Everything else
+works. Changing `SESSION_SECRET` signs every reviewer out.
+
+Merging into `main` starts both deployments. Render runs the new migration, which
+adds tables and columns and deletes nothing. The page and the backend don't
+finish at the same moment, so the page can show an error for a few minutes.
+
+## 6. Check that it works
+
+1. Open `<backend address>/health`: `db`, `intent` and `risk` must all be `ok`.
+   If `risk` is `unavailable`, the server may be missing the system library
+   `libgomp`. The chat still works, but the reviewer sees no risk band.
+2. Open the Vercel address. The first request can take about a minute, because
    the free backend sleeps after 15 idle minutes.
-2. Pick a customer and send a message you will recognise. The reply is
-   "Message received. Nirnay can't act on requests yet."
-3. In Neon open the **SQL Editor**, choose the **main** branch, and run:
+3. Choose demo customer 1, ask for a refund of the late fee, and say yes. Then
+   choose customer 3 and ask for a refund of the annual fee: it waits for a person.
+4. Open `<page address>/review`, sign in and decide about that request. The chat
+   shows the answer within 15 seconds.
+5. In Neon open the **SQL Editor**, choose the **main** branch, and run:
 
    ```sql
-   SELECT m.id, c.customer_id, m.role, m.text, m.created_at
-   FROM messages m
-   JOIN conversations c ON c.id = m.conversation_id
-   ORDER BY m.id DESC
+   SELECT id, request_id, actor, tier, outcome, next_step, reason, created_at
+   FROM audit_log
+   ORDER BY id DESC
    LIMIT 10;
    ```
 
-4. Your message and the reply are the two newest rows. Phase 1 is done.
+   Every step you just did is there.
+6. From two different networks (for example Wi-Fi and a phone hotspot), check that
+   the limit of 10 new chats an hour counts separately. The backend reads the
+   visitor's address from the header `CF-Connecting-IP`, and Render's docs don't
+   promise that header. If it is missing, everybody shares one limit.
 
 ## If something goes wrong
 
@@ -83,4 +114,5 @@ list, so use the production address.
 | Render deploy fails with `DATABASE_URL is not set` | The value was not saved in the Render dashboard |
 | `/health` shows `"db":"down"` | Wrong connection string, or Neon is unreachable |
 | `/health` is fine but the page says the service is unavailable | `FRONTEND_ORIGINS` doesn't match the Vercel address exactly, or `NEXT_PUBLIC_API_URL` is wrong |
+| `/review` says it is switched off | `REVIEWER_PASSWORD` or `SESSION_SECRET` is missing in Render |
 | The page works but the rows are missing in Neon | You are looking at the dev branch |

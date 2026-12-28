@@ -1,0 +1,86 @@
+import logging
+import time
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, HTTPException, status
+from sqlalchemy.orm import Session
+
+from app import limits, review, service
+from app.db import get_db
+from app.models import ServiceRequest
+from app.schemas import LoginRequest, LoginResponse, QueueItem, ReviewAction, ReviewDetail
+
+log = logging.getLogger("uvicorn.error")
+
+
+def page_is_on() -> None:
+    if not review.is_on():
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "The reviewer page is off")
+
+
+def signed_in(authorization: Annotated[str, Header()] = "") -> None:
+    page_is_on()
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not review.is_token(token):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Please sign in")
+
+
+router = APIRouter(prefix="/review")
+
+
+@router.post("/login", response_model=LoginResponse, dependencies=[Depends(page_is_on)])
+def login(body: LoginRequest) -> LoginResponse:
+    # Everybody shares this limit, so changing the address does not give more tries.
+    if limits.wrong_passwords.is_full("all"):
+        raise limits.too_many()
+    if not review.is_password(body.password):
+        limits.wrong_passwords.add("all")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong password")
+    return LoginResponse(
+        token=review.make_token(), expires_at=int(time.time()) + review.TOKEN_SECONDS
+    )
+
+
+@router.get("/queue", response_model=list[QueueItem], dependencies=[Depends(signed_in)])
+def queue(db: Session = Depends(get_db)) -> list[QueueItem]:  # noqa: B008
+    return review.queue(db)
+
+
+@router.get("/requests/{request_id}", response_model=ReviewDetail)
+def show(
+    request_id: int,
+    _: None = Depends(signed_in),
+    db: Session = Depends(get_db),  # noqa: B008
+) -> ReviewDetail:
+    return review.detail(db, _in_range(request_id))
+
+
+@router.post("/requests/{request_id}", response_model=ReviewDetail)
+def act(
+    request_id: int,
+    body: ReviewAction,
+    _: None = Depends(signed_in),
+    db: Session = Depends(get_db),  # noqa: B008
+) -> ReviewDetail:
+    try:
+        review.act(db, _in_range(request_id), body.action, body.note)
+        db.commit()
+    except (service.NotFound, service.NotPossible):
+        db.rollback()
+        raise
+    except Exception as exc:
+        db.rollback()
+        log.error("A review action failed: %s", type(exc).__name__)
+        try:
+            request = db.get(ServiceRequest, request_id)
+            service.audit_failure(db, request.session_id, "reviewer", type(exc).__name__)
+        except Exception:
+            log.error("The failure could not be saved in the audit log")
+        raise
+    return review.detail(db, request_id)
+
+
+def _in_range(request_id: int) -> int:
+    if not 0 < request_id < 2**63:
+        raise service.NotFound
+    return request_id

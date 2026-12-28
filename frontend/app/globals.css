@@ -27,7 +27,8 @@ label {
 }
 
 select,
-textarea {
+textarea,
+input {
   width: 100%;
   padding: 8px;
   border: 1px solid #8a94a3;
@@ -122,10 +123,137 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   margin-top: 8px;
 }
 
 .count {
   color: #4a5361;
   font-size: 14px;
+}
+
+main.wide {
+  max-width: 1200px;
+}
+
+h2 {
+  font-size: 18px;
+}
+
+h3 {
+  margin-bottom: 4px;
+  font-size: 16px;
+}
+
+button.quiet {
+  border: 1px solid #8a94a3;
+  background: #fff;
+  color: #1c2430;
+}
+
+button.quiet:disabled {
+  color: #6b7482;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 16px;
+  margin: 8px 0;
+  font-size: 14px;
+}
+
+.facts dt {
+  color: #4a5361;
+}
+
+.facts dd {
+  margin: 0;
+}
+
+.waiting,
+.sms,
+.risk {
+  padding: 8px 12px;
+  border-radius: 6px;
+}
+
+.waiting {
+  background: #fff3d1;
+}
+
+.sms {
+  border: 1px dashed #8a94a3;
+  background: #fff;
+}
+
+.risk {
+  border: 1px solid #d5dae1;
+  background: #fff;
+}
+
+.code .row {
+  gap: 8px;
+  margin: 0 0 8px;
+}
+
+.columns {
+  display: grid;
+  gap: 24px;
+}
+
+.columns > section {
+  min-width: 0;
+}
+
+@media (min-width: 900px) {
+  .columns {
+    grid-template-columns: 340px 1fr;
+  }
+}
+
+.queue {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+button.item {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border: 1px solid #d5dae1;
+  background: #fff;
+  color: inherit;
+  text-align: left;
+}
+
+button.item.chosen {
+  border-color: #1f4e8c;
+  background: #dbe7f6;
+}
+
+.scroll {
+  overflow-x: auto;
+}
+
+table {
+  border-collapse: collapse;
+  background: #fff;
+  font-size: 14px;
+}
+
+th,
+td {
+  padding: 4px 8px;
+  border: 1px solid #d5dae1;
+  text-align: left;
 }

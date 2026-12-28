@@ -9,32 +9,94 @@ const TIMEOUT_MS = 90_000;
 const UNAVAILABLE = "The service is unavailable right now. Please try again.";
 
 export type Customer = { id: number; label: string };
+export type Message = { id: number; role: "customer" | "assistant"; text: string };
+export type Button = { action: string; value: string; label: string };
+export type Card = {
+  status: string;
+  credit_limit: number;
+  fees: { label: string; refunded: boolean }[];
+};
 
-export type ChatReply = {
-  conversation_id: string;
-  message_id: number;
-  reply: string;
+export type ChatSession = {
+  session_id: string;
+  customer: string;
+  card: Card;
+  messages: Message[];
+  prompt: { kind: string; buttons: Button[]; demo_sms: string | null } | null;
+  waiting_for_person: string[];
+};
+
+export type QueueItem = {
+  id: number;
+  title: string;
+  why: string;
+  band: string | null;
   created_at: string;
 };
 
-export class ApiError extends Error {}
+export type ReviewDetail = {
+  id: number;
+  title: string;
+  why: string;
+  customer: string;
+  card: Card;
+  address_changed_on: string | null;
+  replaced_on: string[];
+  messages: Message[];
+  action: string | null;
+  obstacle: string | null;
+  buttons: ("approve" | "decline" | "close")[];
+  is_limit_increase: boolean;
+  risk: { band: string; raises: string[]; lowers: string[]; note: string | null } | null;
+  support_line: string | null;
+  outcome: string | null;
+  audit: {
+    created_at: string;
+    actor: string;
+    reason: string;
+    next_step: string;
+    outcome: string | null;
+    tier: number;
+    trust_reason: string | null;
+    note: string | null;
+  }[];
+};
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status = 0, // 0: no answer from the server
+  ) {
+    super(message);
+  }
+}
+
+const MESSAGES: Record<number, string> = {
+  401: "Please sign in again.",
+  404: "This was not found. Please start again.",
+  409: "That is not possible any more.",
+  422: "That can't be sent. Use between 1 and 2000 characters.",
+  429: "Too many requests. Please wait a little and try again.",
+};
+
+async function request<T>(path: string, body?: unknown, token?: string): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (token) headers["Authorization"] = `Bearer ${token}`;
   let response: Response;
   try {
-    response = await fetch(API_URL + path, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    response = await fetch(API_URL + path, {
+      method: body === undefined ? "GET" : "POST",
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
   } catch {
     // Server unreachable, blocked by the browser, or timed out.
     throw new ApiError(UNAVAILABLE);
   }
-  if (response.status === 404) {
-    throw new ApiError("This customer or conversation was not found. Please reload the page.");
-  }
-  if (response.status === 422) {
-    throw new ApiError("That message can't be sent. Use between 1 and 2000 characters.");
-  }
   if (!response.ok) {
-    throw new ApiError(UNAVAILABLE);
+    throw new ApiError(MESSAGES[response.status] ?? UNAVAILABLE, response.status);
   }
   try {
     return (await response.json()) as T;
@@ -43,19 +105,39 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 }
 
-export function getCustomers(): Promise<Customer[]> {
-  return request<Customer[]>("/customers");
+// ---------- chat ----------
+
+export const getCustomers = () => request<Customer[]>("/customers");
+
+export const startSession = (customerId: number) =>
+  request<ChatSession>("/sessions", { customer_id: customerId });
+
+export const getSession = (sessionId: string) => request<ChatSession>(`/sessions/${sessionId}`);
+
+/** What the customer does: writes a text or presses a button. */
+export type Act = { text: string } | { button: { action: string; value: string } };
+
+export const act = (sessionId: string, clientId: string, what: Act) =>
+  request<ChatSession>("/chat", { session_id: sessionId, client_id: clientId, ...what });
+
+// ---------- reviewer ----------
+
+export async function login(password: string): Promise<string> {
+  try {
+    return (await request<{ token: string }>("/review/login", { password })).token;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) throw new ApiError("Wrong password.", 401);
+    if (e instanceof ApiError && e.status === 503) {
+      throw new ApiError("The reviewer page is switched off, or the service is down.", 503);
+    }
+    throw e;
+  }
 }
 
-export function sendMessage(
-  customerId: number,
-  conversationId: string | null,
-  text: string,
-  clientId: string,
-): Promise<ChatReply> {
-  return request<ChatReply>("/chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ customer_id: customerId, conversation_id: conversationId, text, client_id: clientId }),
-  });
-}
+export const getQueue = (token: string) => request<QueueItem[]>("/review/queue", undefined, token);
+
+export const getRequest = (token: string, id: number) =>
+  request<ReviewDetail>(`/review/requests/${id}`, undefined, token);
+
+export const review = (token: string, id: number, action: string, note: string) =>
+  request<ReviewDetail>(`/review/requests/${id}`, { action, note }, token);

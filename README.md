@@ -1,26 +1,51 @@
 # Nirnay
 
 Nirnay ("decision" in Hindi) is an AI servicing agent for a fictional card company.
-It is meant to complete low-risk card requests itself, send risky ones to a human
-reviewer with an ML risk score and its reasons, and record every decision.
+It completes low-risk card requests itself, sends risky ones to a human reviewer with an
+ML risk band and its reasons, and records every step. The customers, cards and fees are
+invented. No real card or money is involved.
 
-**Status: work in progress.** Nothing is decided or acted on yet.
+**Status: work in progress.** The decision engine has not been measured on test cases yet.
 
-**Live demo:** not deployed yet.
+**Live demo:** https://nirnay-umber.vercel.app
 
-## What exists now
+## What it does
 
-- **Backend** (`backend/`): a FastAPI service with `GET /health`, `GET /customers`
-  and `POST /chat`. It saves each message to Postgres and returns a fixed reply.
-- **Chat page** (`frontend/`): a Next.js page where you pick a placeholder
-  customer and send messages.
+| Request | Result |
+|---|---|
+| Refund of a fee up to 500 rupees | The customer confirms, then it is done |
+| Refund of 501 to 2,000 rupees | Done after a one-time code (a mock one, shown on the page) |
+| Refund above 2,000 rupees | A person decides |
+| Fee older than 90 days, or another refund in the last 12 months | Declined with the reason; the customer can ask for a person |
+| New card: lost, stolen, damaged or swallowed | Done after a one-time code |
+| New card: details stolen, a recent new address, or 2 new cards in 12 months | A person decides |
+| Higher credit limit | A person always decides, and sees the risk band and its reasons |
+| Frozen card, or a message that tries to steer the system | A person decides |
+
+- **Rules decide, models don't.** The intent model finds out what the customer wants, and the
+  risk model supports the reviewer. The rules are plain Python in `backend/app/engine/`.
+- **Unclear things are asked once,** then a person takes over.
+- **One change at a time.** Before acting, the account is locked, read again and decided again,
+  so two clicks at the same moment can't refund twice.
+- **Every step is in an audit log** that the database itself refuses to change or delete.
+- **Private copies.** Each visitor gets their own copy of one of eight invented demo customers.
+
+**Protection of the public site is basic:** 30 messages a minute and 10 new chats an hour for
+each address, 500 new chats a day in total, and 5 wrong reviewer passwords a minute. The first
+two are counted in memory, so a restart clears them. This does not stop a real attack.
+
+## Parts
+
+- **Backend** (`backend/`): a FastAPI service with the chat, the decision engine, the trust
+  check and the reviewer's API, on Postgres.
+- **Pages** (`frontend/`): a Next.js chat page, and a reviewer page at `/review`.
 - **Data analysis** (`analysis/`): what is linked to loan default in the Home
   Credit data, in two notebooks: [SQL queries](analysis/01_sql.ipynb) and
   [EDA with two hypothesis tests](analysis/02_eda.ipynb).
 - **Intent model** (`intent/`, `models/`): sorts a message into fee refund, card
-  replacement, limit increase or other. It is not connected to the chat yet.
+  replacement, limit increase or other.
 - **Risk model** (`risk/`, `models/`): estimates the risk of default and gives its reasons
-  in plain words, to support a human reviewer. It is not connected to anything yet.
+  in plain words, to support a human reviewer.
 - **Deployment files**: `render.yaml`, a CI workflow, and the steps in
   [docs/DEPLOY.md](docs/DEPLOY.md).
 
@@ -35,7 +60,7 @@ cd backend
 py -3.11 -m venv .venv
 source .venv/Scripts/activate
 pip install -r requirements.txt -r requirements-dev.txt
-cp .env.example .env        # then put your own Postgres URL in .env
+cp .env.example .env        # then put your own Postgres URL in .env, and the two reviewer values
 alembic upgrade head
 python scripts/seed_demo_customers.py
 python -m uvicorn app.main:app --port 8000
@@ -164,8 +189,17 @@ cd backend && ruff check . && pytest -v
 cd frontend && npm run lint && npm run build
 ```
 
-Backend tests marked `db` need `DATABASE_URL` and are skipped without it. In CI
-they run against a temporary Postgres, and a skipped test fails the build.
+Backend tests marked `db` need a Postgres database **on this computer** and are skipped
+otherwise. They leave rows behind, because the audit log refuses deletes, so they never run
+against a remote database. For example, with Docker:
+
+```bash
+docker run -d --name nirnay-test-db -e POSTGRES_PASSWORD=test -e POSTGRES_DB=nirnay_test -p 127.0.0.1:5440:5432 postgres:16
+export DATABASE_URL=postgresql://postgres:test@localhost:5440/nirnay_test
+cd backend && alembic upgrade head && pytest -v
+```
+
+In CI they run against a temporary Postgres, and a skipped test fails the build.
 
 ## Data
 

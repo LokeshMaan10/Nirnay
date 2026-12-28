@@ -26,3 +26,9 @@ services:
         sync: false
       - key: FRONTEND_ORIGINS
         sync: false
+      # The reviewer page needs both. An existing service does not ask for the password:
+      # see docs/DEPLOY.md.
+      - key: REVIEWER_PASSWORD
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
