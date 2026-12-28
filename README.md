@@ -235,8 +235,9 @@ scripted customer did not answer. False escalation does not count those 27, so i
 than it is. In all, 63 of 100 cases ended with an open question; that was expected in only 8.
 
 This also limits what the zeros show. Of the 72 cases where nothing should be approved, 46 stopped at
-a question, so only 26 reached a decision. The scripted customer answers in text at most once and never
-presses the buttons that Nirnay offers. What happens after pressing them was not measured here.
+a question, so only 26 reached a decision. The scripted customer says yes and enters
+codes, but answers a question in text at most once and never presses the buttons that offer a
+choice (request type, fee, card reason). What happens after pressing those was not measured here.
 
 ### Prompt injection
 
