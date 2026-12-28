@@ -43,6 +43,12 @@ jobs:
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: ruff check .
       - run: alembic upgrade head
+      - name: Migrations can be undone and match the models
+        run: |
+          alembic downgrade 0001
+          alembic downgrade base
+          alembic upgrade head
+          alembic check
       - name: pytest -v (fails if any test is skipped)
         shell: bash # turns on pipefail, so a pytest failure is not hidden by tee
         run: |
