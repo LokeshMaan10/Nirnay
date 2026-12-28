@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -5,9 +7,17 @@ from sqlalchemy.exc import InterfaceError, OperationalError
 
 from app.config import get_settings
 from app.db import DatabaseNotConfiguredError
+from app.ml import load_models
 from app.routers import chat, customers, health
 
-app = FastAPI(title="Nirnay API", version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    load_models()  # once, before the first request
+    yield
+
+
+app = FastAPI(title="Nirnay API", version="0.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,

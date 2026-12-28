@@ -7,12 +7,13 @@ def test_health_is_200_with_expected_keys(client):
     body = response.json()
     assert body["status"] == "ok"
     assert body["db"] in ("ok", "down")
-    assert set(body) == {"status", "db"}
+    assert set(body) == {"status", "db", "models"}
+    assert body["models"] == {"intent": "ok", "risk": "ok"}
 
 
 @pytest.mark.db
 def test_health_reports_database_ok(client):
-    assert client.get("/health").json() == {"status": "ok", "db": "ok"}
+    assert client.get("/health").json()["db"] == "ok"
 
 
 def test_docs_list_both_endpoints(client):

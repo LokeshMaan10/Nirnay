@@ -9,6 +9,13 @@ services:
     region: singapore # next to the Neon database; cannot be changed after creation
     branch: main
     rootDir: backend
+    # The backend also reads the models and risk/explain.py, which are outside rootDir.
+    # Without these paths, a new model would not start a new deployment.
+    buildFilter:
+      paths:
+        - backend/**
+        - models/**
+        - risk/explain.py
     buildCommand: pip install -r requirements.txt
     startCommand: alembic upgrade head && python scripts/seed_placeholder_customers.py && uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /health

@@ -13,6 +13,8 @@ class Settings(BaseSettings):
 
     database_url: str | None = None
     frontend_origins: str = "http://localhost:3000"
+    load_models: str = "intent,risk"  # leave a name out to start without that model
+    risk_model_version: int = 1
 
     @property
     def sqlalchemy_url(self) -> str | None:
@@ -32,6 +34,10 @@ class Settings(BaseSettings):
     @property
     def origins(self) -> list[str]:
         return [o.strip() for o in self.frontend_origins.split(",") if o.strip()]
+
+    @property
+    def models(self) -> list[str]:
+        return [m.strip() for m in self.load_models.split(",") if m.strip()]
 
 
 @lru_cache
