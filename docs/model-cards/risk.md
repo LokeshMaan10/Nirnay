@@ -1,0 +1,75 @@
+# Model card: risk model
+
+**What it is.** A LightGBM model that estimates how likely a customer is to default on a loan. It gives a
+probability, a band (Low, Medium, High) and its main reasons in plain words.
+Files: `models/risk.txt`, `models/risk.json`. Date: 28 December 2026.
+
+**What it is for.** Decision support. When a customer asks for a higher credit limit, a human reviewer sees the
+score and the reasons, and the queue is ordered by it. The reviewer decides.
+
+**What it must not be used for**
+- Approving or declining anything without a human
+- Real lending, or as a credit score
+- Telling a customer *why* they would default: the reasons describe the model, not the person
+- Any use where age or gender groups must be treated equally, without fixing the gaps below first
+
+## Data
+
+Anonymised public data from Kaggle's
+[Home Credit Default Risk](https://www.kaggle.com/competitions/home-credit-default-risk), taken from an unofficial
+Hugging Face mirror: 307,511 loan applicants, 8.07% with repayment difficulties. It measures **loan default**, so it is
+only a **proxy** for the risk of a higher card limit.
+
+- Split before any analysis: 215,257 train, 46,127 validation, 46,127 test. 200 demo customers were taken out of the
+  test part and never scored, leaving 45,927.
+- 45 features: external credit scores, income, time in job, credit bureau history and earlier applications.
+- Left out on purpose: gender, age, education, car, phone change, family status, housing, region ratings and data
+  about the customer's social circle.
+
+## Scores (45,927 test customers, one run)
+
+| Model | ROC-AUC (95% range) | PR-AUC (95% range) |
+|---|---|---|
+| Guessing | 0.500 | 0.081 |
+| Logistic regression | 0.745 (0.737 to 0.753) | 0.229 (0.217 to 0.242) |
+| **LightGBM (live)** | **0.753 (0.745 to 0.761)** | **0.240 (0.228 to 0.253)** |
+
+- LightGBM's lead over logistic regression: 0.0081 ROC-AUC (0.0058 to 0.0104). Small but reliable.
+- Combining it with other models did not help: a stack of three scored 0.7528 against 0.7529.
+- Calibration: in 10 equal groups, the average prediction is at most 0.61 percentage points from the real default rate.
+
+| Band | Share of people | Real default rate |
+|---|---|---|
+| Low | 50.5% | 2.99% |
+| Medium | 29.4% | 7.98% |
+| High | 20.1% | 21.00% |
+
+Even in High, about four in five people did not default.
+
+## Fairness
+
+**Leaving out gender and age did not make the model neutral.** Other facts, such as years in the job, can still carry age.
+
+| Group | People | Real default rate | Average prediction | ROC-AUC | Did not default, but put in High |
+|---|---|---|---|---|---|
+| Women | 30,297 | 7.0% | 7.5% | 0.752 | 15.1% |
+| Men | 15,630 | 10.2% | 9.2% | 0.743 | 21.6% |
+| Age 20-29 | 6,688 | 10.9% | 12.8% | 0.742 | **37.1%** |
+| Age 30-39 | 12,437 | 9.8% | 8.9% | 0.752 | 20.1% |
+| Age 40-49 | 11,301 | 7.5% | 7.2% | 0.759 | 13.7% |
+| Age 50-59 | 10,128 | 6.5% | 6.4% | 0.735 | 11.2% |
+| Age 60+ | 5,373 | 4.8% | 5.1% | 0.702 | **6.3%** |
+
+- A reliable customer in their twenties is about six times as likely to be put in High as one aged 60 or more.
+- Part of the gap follows real differences in default rate, but not all: risk is **overstated** for people in their
+  twenties (12.8% predicted, 10.9% real) and **understated** for men (9.2% predicted, 10.2% real).
+- The model ranks people aged 60 or more least well (ROC-AUC 0.702).
+- The gaps are reported, not fixed. They are a reason why the band may only order the queue.
+
+## Limits
+
+- The external credit scores matter most, and we don't know how they were made. Without them ROC-AUC on validation
+  falls from 0.753 to 0.701.
+- The people in the data had applied for a loan at one lender. Card customers may differ.
+- The data has no calendar dates we use, so nothing is known about how the model holds up over time.
+- All reported scores come from data with the same source as the training data.

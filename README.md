@@ -19,6 +19,8 @@ reviewer with an ML risk score and its reasons, and record every decision.
   [EDA with two hypothesis tests](analysis/02_eda.ipynb).
 - **Intent model** (`intent/`, `models/`): sorts a message into fee refund, card
   replacement, limit increase or other. It is not connected to the chat yet.
+- **Risk model** (`risk/`, `models/`): estimates the risk of default and gives its reasons
+  in plain words, to support a human reviewer. It is not connected to anything yet.
 - **Deployment files**: `render.yaml`, a CI workflow, and the steps in
   [docs/DEPLOY.md](docs/DEPLOY.md).
 
@@ -95,6 +97,45 @@ The scripts run in this order, in the analysis environment: `intent/prepare_data
 `intent/train.py`, `intent/evaluate.py`. Our own training and test sentences are not
 published yet, so the scripts can't be run from this repository alone.
 
+More detail: [model card](docs/model-cards/intent.md).
+
+## Risk model
+
+A LightGBM model estimates how likely a customer is to default on a loan, as a **proxy** for
+the risk of a higher credit limit. A human reviewer sees the score with its reasons and makes
+the decision. Results on 45,927 test customers, scored once:
+
+| Model | ROC-AUC (95% range) | PR-AUC (95% range) |
+|---|---|---|
+| Guessing | 0.500 | 0.081 |
+| Logistic regression | 0.745 (0.737 to 0.753) | 0.229 (0.217 to 0.242) |
+| **LightGBM (live choice)** | **0.753 (0.745 to 0.761)** | **0.240 (0.228 to 0.253)** |
+
+- **A small, reliable lead.** LightGBM beats logistic regression by 0.008 ROC-AUC (0.006 to 0.010).
+- **Combining models did not help.** Of nine ways tried on validation, including voting,
+  averaging and stacking, none clearly beat LightGBM alone.
+- **The probabilities can be read as probabilities.** Over 10 equal groups they are at most
+  0.61 percentage points from the real default rate.
+- **Risk bands.** Real default rates: Low 3.0%, Medium 8.0%, High 21.0%.
+- **It is not neutral between groups.** Gender and age are not features. Still, among people who
+  did not default, 37.1% of those in their twenties were put in High, against 6.3% of those
+  aged 60 or more, and 21.6% of men against 15.1% of women.
+
+See the [results notebook](risk/01_results.ipynb) and the [model card](docs/model-cards/risk.md)
+for charts, fairness and limits.
+
+To run it, after the analysis steps above and in the same environment:
+
+```bash
+python risk/features.py                          # one row of features per person
+python risk/tune.py L                            # then G and C: 3-fold cross-validation
+python risk/stack.py live                        # then noexternal, plus and steps
+python risk/choose.py                            # checks, risk bands, saves the model
+python risk/ensembles.py                         # nine ways of combining models
+python risk/evaluate.py                          # final test; refuses to run twice
+python risk/explain.py                           # reasons for one made-up customer
+```
+
 ## Tests
 
 ```bash
@@ -112,7 +153,7 @@ they run against a temporary Postgres, and a skipped test fails the build.
 training sentences of our own: 50 supplied by the project owner and 30 limit-increase
 requests written by AI.
 
-**Risk model** (not built yet). It will use data from Kaggle's
+**Risk model.** Anonymised data from Kaggle's
 [Home Credit Default Risk](https://www.kaggle.com/competitions/home-credit-default-risk)
 competition. The copy used here was downloaded from an unofficial Hugging Face
 mirror, `Rohanerk/home-credit-default-risk`. No dataset is included in this
