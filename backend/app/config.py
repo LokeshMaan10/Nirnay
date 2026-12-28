@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     database_url: str | None = None
     frontend_origins: str = "http://localhost:3000"
     load_models: str = "intent,risk"  # leave a name out to start without that model
-    risk_model_version: int = 1
+    risk_model_version: int = 2
 
     @property
     def sqlalchemy_url(self) -> str | None:

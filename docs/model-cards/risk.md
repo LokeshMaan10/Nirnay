@@ -2,11 +2,11 @@
 
 **What it is.** A LightGBM model that estimates how likely a customer is to default on a loan. It gives a
 probability, a band (Low, Medium, High) and its main reasons in plain words.
-Files: `models/risk.txt`, `models/risk.json`. Date: 28 December 2026.
+Files: `models/risk_v2.txt`, `models/risk_v2.json` (live), `models/risk.txt`, `models/risk.json` (version 1). Date: 28 December 2026.
 
-There are two versions. **Version 1 is the current choice.** Version 2 has smaller gaps between age and gender groups
-but ranks people less well; it is described at the end and waits for a decision. Neither is connected to anything yet.
-The sections up to "Limits" are about version 1.
+There are two versions. **Version 2 is the live choice**, described at the end. The project owner accepted a small loss
+in ranking for smaller gaps between age and gender groups. Version 2 does not beat plain logistic regression, and its
+risk is off for people aged 60 or more (too high) and for men (too low). The sections up to "Limits" are about version 1.
 
 **What it is for.** Decision support. When a customer asks for a higher credit limit, a human reviewer sees the
 score and the reasons, and the queue is ordered by it. The reviewer decides.
@@ -36,7 +36,7 @@ only a **proxy** for the risk of a higher card limit.
 |---|---|---|
 | Guessing | 0.500 | 0.081 |
 | Logistic regression | 0.745 (0.737 to 0.753) | 0.229 (0.217 to 0.242) |
-| **LightGBM (live)** | **0.753 (0.745 to 0.761)** | **0.240 (0.228 to 0.253)** |
+| **LightGBM (version 1)** | **0.753 (0.745 to 0.761)** | **0.240 (0.228 to 0.253)** |
 
 - LightGBM's lead over logistic regression: 0.0081 ROC-AUC (0.0058 to 0.0104). Small but reliable.
 - Combining it with other models did not help: a stack of three scored 0.7528 against 0.7529.
@@ -68,7 +68,7 @@ Even in High, about four in five people did not default.
 - Part of the gap follows real differences in default rate, but not all: risk is **overstated** for people in their
   twenties (12.8% predicted, 10.9% real) and **understated** for men (9.2% predicted, 10.2% real).
 - The model ranks people aged 60 or more least well (ROC-AUC 0.702).
-- The gaps are reported, not fixed. They are a reason why the band may only order the queue.
+- In version 1 the gaps are reported, not fixed. They are a reason why the band may only order the queue.
 
 ## Limits
 
@@ -78,7 +78,7 @@ Even in High, about four in five people did not default.
 - The data has no calendar dates we use, so nothing is known about how the model holds up over time.
 - All reported scores come from data with the same source as the training data.
 
-## Version 2: rebalanced by age and gender
+## Version 2 (live): rebalanced by age and gender
 
 Files: `models/risk_v2.txt`, `models/risk_v2.json`. Same features and settings. The training rows were weighted so that
 every age and gender group has the same default rate. Age and gender are used only to calculate those weights and to

@@ -1,14 +1,17 @@
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
 
 from app.config import get_settings
 from app.db import DatabaseNotConfiguredError
 from app.ml import load_models
 from app.routers import chat, customers, health
+
+log = logging.getLogger("uvicorn.error")
 
 
 @asynccontextmanager
@@ -34,6 +37,14 @@ def _database_unavailable(request: Request, exc: Exception) -> JSONResponse:
 
 for _exc in (OperationalError, InterfaceError, DatabaseNotConfiguredError):
     app.add_exception_handler(_exc, _database_unavailable)
+
+
+@app.exception_handler(SQLAlchemyError)
+def _database_error(request: Request, exc: Exception) -> JSONResponse:
+    """Any other database error. The two above are more specific, so they win."""
+    log.error("Database error: %s", type(exc).__name__)
+    return JSONResponse(status_code=500, content={"detail": "Something went wrong"})
+
 
 app.include_router(health.router)
 app.include_router(customers.router)

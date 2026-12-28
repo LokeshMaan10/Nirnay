@@ -22,7 +22,7 @@ def models():
         ml.load_models()
     yield
     intent_ok, risk_ok = intent.is_loaded(), risk.is_loaded()
-    if not (intent_ok and risk_ok and risk._model.version == 1):
+    if not (intent_ok and risk_ok and risk._model.version == 2):
         ml.load_models()
 
 
@@ -57,9 +57,9 @@ def test_risk_matches_offline(version, full, empty):
     assert risk.score({}).probability == empty
 
 
-def test_risk_version_1_is_the_default():
-    assert get_settings().risk_model_version == 1
-    assert risk._model.version == 1
+def test_risk_version_2_is_the_default():
+    assert get_settings().risk_model_version == 2
+    assert risk._model.version == 2
 
 
 def test_risk_model_has_no_age_or_gender():
@@ -74,16 +74,16 @@ def test_missing_files_do_not_stop_the_app(tmp_path):
 
 
 def test_broken_files_do_not_stop_the_app(tmp_path):
-    for name in ("intent.json", "risk.json"):
+    for name in ("intent.json", "risk_v2.json"):
         shutil.copy(MODELS / name, tmp_path / name)
     (tmp_path / "intent.joblib").write_bytes(b"broken")
-    (tmp_path / "risk.txt").write_text("broken")
+    (tmp_path / "risk_v2.txt").write_text("broken")
     ml.load_models(tmp_path)
     assert ml.model_status() == {"intent": "unavailable", "risk": "unavailable"}
 
 
 def test_one_broken_model_does_not_affect_the_other(tmp_path):
-    for name in ("risk.json", "risk.txt"):
+    for name in ("risk_v2.json", "risk_v2.txt"):
         shutil.copy(MODELS / name, tmp_path / name)
     ml.load_models(tmp_path)
     assert ml.model_status() == {"intent": "unavailable", "risk": "ok"}

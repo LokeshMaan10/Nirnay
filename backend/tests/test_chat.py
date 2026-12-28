@@ -2,7 +2,7 @@ import uuid
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import DataError, OperationalError
 
 from app.db import get_db
 from app.main import app
@@ -12,7 +12,7 @@ from app.routers.chat import FIXED_REPLY
 # --- no database needed -------------------------------------------------------
 
 
-@pytest.mark.parametrize("text", ["", "   ", "x" * 2001])
+@pytest.mark.parametrize("text", ["", "   ", "x" * 2001, "a\x00b"])
 def test_bad_text_is_rejected_with_422(client_without_db, text):
     response = client_without_db.post("/chat", json={"customer_id": 1, "text": text})
     assert response.status_code == 422
@@ -26,6 +26,22 @@ def test_text_of_exactly_2000_characters_passes_validation(client_without_db):
 
 def test_missing_customer_id_is_rejected_with_422(client_without_db):
     assert client_without_db.post("/chat", json={"text": "hello"}).status_code == 422
+
+
+@pytest.mark.parametrize("customer_id", [0, -1, 2_147_483_648, 10**30])
+def test_impossible_customer_id_is_rejected_with_422(client_without_db, customer_id):
+    body = {"customer_id": customer_id, "text": "hello"}
+    assert client_without_db.post("/chat", json=body).status_code == 422
+
+
+def test_other_database_errors_give_plain_json_without_details(client):
+    def broken_db():
+        raise DataError("INSERT secret", {}, Exception("secret-host"))
+        yield  # pragma: no cover
+
+    app.dependency_overrides[get_db] = broken_db
+    response = client.post("/chat", json={"customer_id": 1, "text": "hello"})
+    assert (response.status_code, response.json()) == (500, {"detail": "Something went wrong"})
 
 
 def test_database_down_gives_503_without_details(client):
@@ -128,3 +144,13 @@ def test_another_customers_conversation_is_404_and_saves_nothing(client, db_sess
         select(Message).where(Message.conversation_id == uuid.UUID(conversation_id))
     ).all()
     assert len(rows) == 2
+
+
+@pytest.mark.db
+def test_sending_the_same_message_again_saves_it_once(client, db_session, two_customers):
+    body = {"customer_id": two_customers[0], "text": "hello", "client_id": str(uuid.uuid4())}
+    first, again = (client.post("/chat", json=body) for _ in range(2))
+    assert again.json() == first.json()
+    conversation_id = uuid.UUID(first.json()["conversation_id"])
+    rows = db_session.scalars(select(Message).where(Message.conversation_id == conversation_id))
+    assert len(rows.all()) == 2

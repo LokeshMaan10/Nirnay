@@ -2,44 +2,54 @@
 
 1. The policy rules give a tier and an outcome.
 2. The trust check gives a tier too. The stricter (higher) of the two counts.
-3. At tier 1 nothing happens before the OTP. At tier 2 and 3 a human takes over.
+3. Tier 0 needs the customer's yes before money moves, tier 1 needs the OTP.
+   At tier 2 and 3 a human takes over.
 """
 
 import math
 from datetime import date
 
 from app.engine import policy
-from app.engine.types import Account, Decision, Request, Risk
+from app.engine.types import NO_SUCH_FEE, Account, Decision, Fee, Request, Risk
 
 INTENTS = ("fee_refund", "card_replacement", "limit_increase", "other")
 STATUSES = ("active", "frozen", "fraud_review")
+QUESTIONS = ("intent", "fee", "card_reason", "limit")
 
 HUMAN = "A person from our team will look at your request."
-ASK_HUMAN = "If you disagree, you can ask for a person to look at it."
-MESSAGES = {
-    "bad_input": HUMAN,
-    "trust_check": HUMAN,
-    "account_blocked": HUMAN,
-    "other_request": HUMAN,
-    "intent_unclear": "Is this about a fee refund, a new card or a higher credit limit?",
-    "intent_still_unclear": HUMAN,
-    "fee_unclear": "Which fee do you mean?",
-    "fee_not_found": f"We can't find this fee on your account. {ASK_HUMAN}",
-    "fee_already_refunded": f"This fee has already been refunded. {ASK_HUMAN}",
-    "fee_too_old": f"This fee is more than {policy.FEE_MAX_AGE_DAYS} days old, "
-    f"so we can't refund it automatically. {ASK_HUMAN}",
-    "fee_recent_refund": HUMAN,
-    "fee_small": "Your fee will be refunded.",
-    "fee_medium": "Your fee will be refunded.",
-    "fee_large": HUMAN,
-    "card_reason_unclear": "What happened to your card: lost, stolen, damaged or swallowed?",
-    "card_address_changed": HUMAN,
-    "card_many_replacements": HUMAN,
-    "card_ok": "We will send you a new card.",
-    "limit_unclear": "Which credit limit would you like? It must be above your current one.",
-    "limit_human": HUMAN,
+ASK_HUMAN = "If you disagree, you can ask a person to look at it."
+WHAT = "Is this about a fee refund, a new card or a higher credit limit?"
+
+# Questions: reason -> what is asked for, and the text. Each thing is asked only once.
+ASK = {
+    "intent_unclear": ("intent", f"I'm not sure what you need. {WHAT}"),
+    "other_request": ("intent", f"I can help with three things. {WHAT}"),
+    "fee_unclear": ("fee", "Which fee do you mean?"),
+    "fee_not_found": ("fee", "I can't find that fee on your account. Which fee do you mean?"),
+    "card_reason_unclear": ("card_reason", "What happened to your card?"),
+    "limit_unclear": (
+        "limit",
+        "Which credit limit would you like in total? It must be above your current one.",
+    ),
 }
-OTP_MESSAGE = "Please enter the one-time code we sent you."
+DECLINE = {
+    "fee_already_refunded": "This fee has already been refunded.",
+    "fee_too_old": f"This fee is more than {policy.FEE_MAX_AGE_DAYS} days old, "
+    "so I can't refund it.",
+    "fee_recent_refund": "You already had a fee refunded in the last 12 months, "
+    "so I can't refund another one.",
+}
+# Everything else a human decides.
+TO_HUMAN = (
+    "bad_input",
+    "trust_check",
+    "account_blocked",
+    "fee_large",
+    "card_compromised",
+    "card_address_changed",
+    "card_many_replacements",
+    "limit_human",
+)
 
 
 def decide(
@@ -51,23 +61,52 @@ def decide(
         valid = False
     if not valid:
         # Unknown or impossible input is never acted on.
-        return _decision(3, "escalated", "human", "bad_input")
+        return _decision(3, "escalated", "human", "bad_input", HUMAN)
 
     policy_tier, outcome, reason = _policy(request, account, today)
-    tier = max(policy_tier, trust_tier)
-
+    if outcome == "needs_info" and ASK[reason][0] in request.asked:
+        outcome = "escalated"  # never ask for the same thing twice
     if trust_tier >= 2 and outcome != "escalated":
         outcome, reason = "escalated", "trust_check"
-    # The risk is only passed on to the reviewer. No rule above or below reads it.
-    shown_risk = risk if request.intent == "limit_increase" else None
+    tier = max(policy_tier, trust_tier)
 
     if outcome == "escalated":
-        return _decision(tier, outcome, "human", reason, shown_risk)
+        # The risk is only passed on to the reviewer. No rule reads it.
+        shown_risk = risk if request.intent == "limit_increase" else None
+        return _decision(tier, outcome, "human", reason, HUMAN, risk=shown_risk)
     if outcome == "needs_info":
-        return _decision(tier, outcome, "ask_customer", reason)
-    if tier == 1 and request.otp_passed is not True:
-        return _decision(tier, None, "ask_otp", reason)
-    return _decision(tier, outcome, "act", reason)
+        thing, question = ASK[reason]
+        return _decision(tier, outcome, "ask_customer", reason, question, asks_for=thing)
+    if tier == 1 and not request.otp_passed:
+        text = f"To {action(request, account)}, please enter the code we sent you."
+        return _decision(tier, None, "ask_otp", reason, text)
+    if outcome == "declined":
+        return _decision(tier, outcome, "act", reason, f"{DECLINE[reason]} {ASK_HUMAN}")
+    if tier == 0 and not request.confirmed:
+        what = action(request, account)
+        return _decision(tier, None, "confirm", reason, f"{what[0].upper()}{what[1:]}?")
+    return _decision(tier, outcome, "act", reason, done(request, account))
+
+
+def action(request: Request, account: Account) -> str:
+    """What would be done, in words. Used in the question, so the customer knows."""
+    if request.intent == "fee_refund":
+        return f"refund the {_fee_text(_find(request, account))}"
+    return f"send you a new card because yours was {request.card_reason}"
+
+
+def done(request: Request, account: Account) -> str:
+    if request.intent == "fee_refund":
+        return f"Done. The {_fee_text(_find(request, account))} has been refunded."
+    return "Done. A new card is on its way to the address on your account."
+
+
+def _find(request: Request, account: Account) -> Fee | None:
+    return next((fee for fee in account.fees if fee.id == request.fee_id), None)
+
+
+def _fee_text(fee: Fee) -> str:
+    return f"{fee.kind} of {fee.amount:,} rupees"
 
 
 def _policy(request: Request, account: Account, today: date) -> tuple[int, str, str]:
@@ -75,10 +114,8 @@ def _policy(request: Request, account: Account, today: date) -> tuple[int, str, 
     if account.status != "active":
         return 3, "escalated", "account_blocked"
     if request.intent == "other":
-        return 3, "escalated", "other_request"
+        return 3, "needs_info", "other_request"
     if request.confidence < policy.INTENT_THRESHOLD:
-        if request.asked_before:
-            return 3, "escalated", "intent_still_unclear"
         return 3, "needs_info", "intent_unclear"
     rules = {
         "fee_refund": _fee_refund,
@@ -91,16 +128,16 @@ def _policy(request: Request, account: Account, today: date) -> tuple[int, str, 
 def _fee_refund(request: Request, account: Account, today: date) -> tuple[int, str, str]:
     if request.fee_id is None:
         return 3, "needs_info", "fee_unclear"
-    fee = next((f for f in account.fees if f.id == request.fee_id), None)
+    fee = _find(request, account)
     if fee is None:
-        return 0, "declined", "fee_not_found"
+        return 3, "needs_info", "fee_not_found"
     if fee.refunded_on is not None:
         return 0, "declined", "fee_already_refunded"
     if (today - fee.charged_on).days > policy.FEE_MAX_AGE_DAYS:
         return 0, "declined", "fee_too_old"
     refunds = [f.refunded_on for f in account.fees if f.refunded_on is not None]
     if any((today - day).days <= policy.FEE_REFUND_WAIT_DAYS for day in refunds):
-        return 2, "escalated", "fee_recent_refund"
+        return 0, "declined", "fee_recent_refund"
     if fee.amount <= policy.FEE_AUTOMATIC_UP_TO:
         return 0, "approved", "fee_small"
     if fee.amount <= policy.FEE_OTP_UP_TO:
@@ -109,6 +146,8 @@ def _fee_refund(request: Request, account: Account, today: date) -> tuple[int, s
 
 
 def _card_replacement(request: Request, account: Account, today: date) -> tuple[int, str, str]:
+    if request.card_reason in policy.CARD_REASONS_FOR_HUMAN:
+        return 2, "escalated", "card_compromised"
     if request.card_reason not in policy.CARD_REASONS:
         return 3, "needs_info", "card_reason_unclear"
     changed = account.address_changed_on
@@ -128,10 +167,15 @@ def _limit_increase(request: Request, account: Account, today: date) -> tuple[in
 
 
 def _decision(
-    tier: int, outcome: str | None, next_step: str, reason: str, risk: Risk | None = None
+    tier: int,
+    outcome: str | None,
+    next_step: str,
+    reason: str,
+    message: str,
+    asks_for: str | None = None,
+    risk: Risk | None = None,
 ) -> Decision:
-    message = OTP_MESSAGE if next_step == "ask_otp" else MESSAGES[reason]
-    return Decision(tier, outcome, next_step, reason, message, policy.VERSION, risk)
+    return Decision(tier, outcome, next_step, reason, message, policy.VERSION, asks_for, risk)
 
 
 def _is_valid(request: Request, account: Account, today: date, trust_tier: int) -> bool:
@@ -151,7 +195,9 @@ def _is_valid(request: Request, account: Account, today: date, trust_tier: int) 
         and type(request.confidence) is float
         and math.isfinite(request.confidence)
         and 0 <= request.confidence <= 1
-        and type(request.asked_before) is bool
+        and type(request.asked) is tuple
+        and all(thing in QUESTIONS for thing in request.asked)
+        and type(request.confirmed) is bool
         and type(request.otp_passed) is bool
         and (request.fee_id is None or whole(request.fee_id))
         and (request.card_reason is None or isinstance(request.card_reason, str))
@@ -162,6 +208,8 @@ def _is_valid(request: Request, account: Account, today: date, trust_tier: int) 
         and all(past(day) for day in account.replaced_on)
         and all(
             whole(fee.id)
+            and fee.id != NO_SUCH_FEE
+            and isinstance(fee.kind, str)
             and whole(fee.amount)
             and fee.amount > 0
             and past(fee.charged_on)

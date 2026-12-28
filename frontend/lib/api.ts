@@ -51,10 +51,11 @@ export function sendMessage(
   customerId: number,
   conversationId: string | null,
   text: string,
+  clientId: string,
 ): Promise<ChatReply> {
   return request<ChatReply>("/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ customer_id: customerId, conversation_id: conversationId, text }),
+    body: JSON.stringify({ customer_id: customerId, conversation_id: conversationId, text, client_id: clientId }),
   });
 }

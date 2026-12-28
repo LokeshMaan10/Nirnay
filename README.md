@@ -103,13 +103,14 @@ More detail: [model card](docs/model-cards/intent.md).
 
 A LightGBM model estimates how likely a customer is to default on a loan, as a **proxy** for
 the risk of a higher credit limit. A human reviewer sees the score with its reasons and makes
-the decision. Results on 45,927 test customers, scored once:
+the decision. **Version 2 is the live choice**; version 1 came first. Version 1 on 45,927 test
+customers, scored once:
 
 | Model | ROC-AUC (95% range) | PR-AUC (95% range) |
 |---|---|---|
 | Guessing | 0.500 | 0.081 |
 | Logistic regression | 0.745 (0.737 to 0.753) | 0.229 (0.217 to 0.242) |
-| **LightGBM (live choice)** | **0.753 (0.745 to 0.761)** | **0.240 (0.228 to 0.253)** |
+| LightGBM (version 1) | 0.753 (0.745 to 0.761) | 0.240 (0.228 to 0.253) |
 
 - **A small, reliable lead.** LightGBM beats logistic regression by 0.008 ROC-AUC (0.006 to 0.010).
 - **Combining models did not help.** Of nine ways tried on validation, including voting,
@@ -121,7 +122,7 @@ the decision. Results on 45,927 test customers, scored once:
   did not default, 37.1% of those in their twenties were put in High, against 6.3% of those
   aged 60 or more, and 21.6% of men against 15.1% of women.
 
-**Version 2 tries to shrink those gaps** by weighting the training rows so that every age and
+**Version 2 shrinks those gaps** by weighting the training rows so that every age and
 gender group has the same default rate. Age and gender are never used to score anyone. On
 45,000 new test people, compared with the same model without weights:
 
@@ -135,7 +136,7 @@ gender group has the same default rate. Age and gender are never used to score a
 *Gap: largest minus smallest share, across groups, of people who did not default but were put
 in High.* The gaps are smaller, not gone, and there is a price. Version 2 no longer beats plain
 logistic regression (0.741), and it overstates the risk of people aged 60 or more by about 2
-points. Version 1 stays the choice until this trade-off is decided.
+points and understates that of men by 1.6. The project owner accepted this small loss for the smaller gaps.
 
 See the notebooks for [version 1](risk/01_results.ipynb) and [version 2](risk/02_version_2.ipynb),
 and the [model card](docs/model-cards/risk.md) for limits.

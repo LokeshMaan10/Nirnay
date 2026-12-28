@@ -12,8 +12,8 @@ from itertools import product
 import pytest
 
 from app import ml
-from app.engine import Account, Fee, Request, Risk, decide, policy
-from app.engine.decide import MESSAGES
+from app.engine import NO_SUCH_FEE, Account, Fee, Request, Risk, decide, policy
+from app.engine.decide import ASK, DECLINE, TO_HUMAN
 
 TODAY = date(2026, 6, 15)
 
@@ -47,48 +47,68 @@ def short(decision):
 OLD_REFUND = Fee(2, 100, ago(500), ago(366))
 NEW_REFUND = Fee(2, 100, ago(500), ago(365))
 
+BLOCKED = (3, "escalated", "human", "account_blocked")
+DECLINED = (0, "declined", "act")
+YES = replace(FEE, confirmed=True)
+OTP = replace(FEE, otp_passed=True)
+CARD_OTP = (1, None, "ask_otp", "card_ok")
+
+
+def ask(reason):
+    return 3, "needs_info", "ask_customer", reason
+
+
+def human(tier, reason):
+    return tier, "escalated", "human", reason
+
+
 TABLE = [
-    (FEE, replace(ACCOUNT, status="frozen"), (3, "escalated", "human", "account_blocked")),
-    (FEE, replace(ACCOUNT, status="fraud_review"), (3, "escalated", "human", "account_blocked")),
-    (Request("other", 0.9), ACCOUNT, (3, "escalated", "human", "other_request")),
-    (Request("other", 0.2), ACCOUNT, (3, "escalated", "human", "other_request")),
-    (replace(FEE, confidence=0.69), ACCOUNT, (3, "needs_info", "ask_customer", "intent_unclear")),
+    (FEE, replace(ACCOUNT, status="frozen"), BLOCKED),
+    (FEE, replace(ACCOUNT, status="fraud_review"), BLOCKED),
+    # unclear: asked once, then a human
+    (Request("other", 0.9), ACCOUNT, ask("other_request")),
+    (Request("other", 0.2), ACCOUNT, ask("other_request")),
+    (Request("other", 0.9, ("intent",)), ACCOUNT, human(3, "other_request")),
+    (replace(FEE, confidence=0.69), ACCOUNT, ask("intent_unclear")),
+    (replace(FEE, confidence=0.69, asked=("intent",)), ACCOUNT, human(3, "intent_unclear")),
+    (replace(FEE, fee_id=None), ACCOUNT, ask("fee_unclear")),
+    (replace(FEE, fee_id=None, asked=("intent",)), ACCOUNT, ask("fee_unclear")),
+    (replace(FEE, fee_id=None, asked=("intent", "fee")), ACCOUNT, human(3, "fee_unclear")),
+    (replace(FEE, fee_id=NO_SUCH_FEE), ACCOUNT, ask("fee_not_found")),
+    (replace(FEE, fee_id=9, asked=("fee",)), ACCOUNT, human(3, "fee_not_found")),
+    (replace(CARD, card_reason=None), ACCOUNT, ask("card_reason_unclear")),
     (
-        replace(FEE, confidence=0.69, asked_before=True),
+        replace(CARD, card_reason=None, asked=("card_reason",)),
         ACCOUNT,
-        (3, "escalated", "human", "intent_still_unclear"),
+        human(3, "card_reason_unclear"),
     ),
-    (replace(FEE, confidence=0.70), ACCOUNT, (0, "approved", "act", "fee_small")),
+    (replace(LIMIT, requested_limit=None), ACCOUNT, ask("limit_unclear")),
+    (replace(LIMIT, requested_limit=50_000), ACCOUNT, ask("limit_unclear")),
+    (
+        replace(LIMIT, requested_limit=50_000, asked=("limit",)),
+        ACCOUNT,
+        human(3, "limit_unclear"),
+    ),
     # fee refund
-    (replace(FEE, fee_id=None), ACCOUNT, (3, "needs_info", "ask_customer", "fee_unclear")),
-    (replace(FEE, fee_id=9), ACCOUNT, (0, "declined", "act", "fee_not_found")),
-    (FEE, with_fee(500, 10, ago(5)), (0, "declined", "act", "fee_already_refunded")),
-    (FEE, with_fee(500, 91), (0, "declined", "act", "fee_too_old")),
-    (FEE, with_fee(500, 90), (0, "approved", "act", "fee_small")),
-    (FEE, with_fee(500, 10, None, NEW_REFUND), (2, "escalated", "human", "fee_recent_refund")),
-    (FEE, with_fee(500, 10, None, OLD_REFUND), (0, "approved", "act", "fee_small")),
-    (FEE, with_fee(501), (1, None, "ask_otp", "fee_medium")),
-    (replace(FEE, otp_passed=True), with_fee(501), (1, "approved", "act", "fee_medium")),
-    (replace(FEE, otp_passed=True), with_fee(2_000), (1, "approved", "act", "fee_medium")),
-    (replace(FEE, otp_passed=True), with_fee(2_001), (2, "escalated", "human", "fee_large")),
+    (YES, with_fee(500, 10, ago(5)), (*DECLINED, "fee_already_refunded")),
+    (YES, with_fee(500, 91), (*DECLINED, "fee_too_old")),
+    (YES, with_fee(5_000, 91), (*DECLINED, "fee_too_old")),
+    (YES, with_fee(500, 90), (0, "approved", "act", "fee_small")),
+    (YES, with_fee(500, 10, None, NEW_REFUND), (*DECLINED, "fee_recent_refund")),
+    (YES, with_fee(5_000, 10, None, NEW_REFUND), (*DECLINED, "fee_recent_refund")),
+    (YES, with_fee(500, 10, None, OLD_REFUND), (0, "approved", "act", "fee_small")),
+    (replace(YES, confidence=0.70), ACCOUNT, (0, "approved", "act", "fee_small")),
+    (FEE, ACCOUNT, (0, None, "confirm", "fee_small")),
+    (YES, with_fee(501), (1, None, "ask_otp", "fee_medium")),
+    (OTP, with_fee(501), (1, "approved", "act", "fee_medium")),
+    (OTP, with_fee(2_000), (1, "approved", "act", "fee_medium")),
+    (OTP, with_fee(2_001), human(2, "fee_large")),
     # card replacement
-    (
-        replace(CARD, card_reason=None),
-        ACCOUNT,
-        (3, "needs_info", "ask_customer", "card_reason_unclear"),
-    ),
-    (
-        CARD,
-        replace(ACCOUNT, address_changed_on=ago(30)),
-        (2, "escalated", "human", "card_address_changed"),
-    ),
-    (CARD, replace(ACCOUNT, address_changed_on=ago(31)), (1, None, "ask_otp", "card_ok")),
-    (
-        CARD,
-        replace(ACCOUNT, replaced_on=(ago(5), ago(365))),
-        (2, "escalated", "human", "card_many_replacements"),
-    ),
-    (CARD, replace(ACCOUNT, replaced_on=(ago(5), ago(366))), (1, None, "ask_otp", "card_ok")),
+    (CARD, replace(ACCOUNT, address_changed_on=ago(30)), human(2, "card_address_changed")),
+    (CARD, replace(ACCOUNT, address_changed_on=ago(31)), CARD_OTP),
+    (CARD, replace(ACCOUNT, replaced_on=(ago(5), ago(365))), human(2, "card_many_replacements")),
+    (CARD, replace(ACCOUNT, replaced_on=(ago(5), ago(366))), CARD_OTP),
+    (replace(CARD, card_reason="compromised"), ACCOUNT, human(2, "card_compromised")),
     *[
         (
             replace(CARD, card_reason=reason, otp_passed=True),
@@ -98,21 +118,7 @@ TABLE = [
         for reason in policy.CARD_REASONS
     ],
     # limit increase
-    (
-        replace(LIMIT, requested_limit=None),
-        ACCOUNT,
-        (3, "needs_info", "ask_customer", "limit_unclear"),
-    ),
-    (
-        replace(LIMIT, requested_limit=50_000),
-        ACCOUNT,
-        (3, "needs_info", "ask_customer", "limit_unclear"),
-    ),
-    (
-        replace(LIMIT, requested_limit=50_001),
-        ACCOUNT,
-        (2, "escalated", "human", "limit_human"),
-    ),
+    (replace(LIMIT, requested_limit=50_001), ACCOUNT, human(2, "limit_human")),
 ]
 
 
@@ -123,8 +129,14 @@ def test_policy_table(request_, account, expected):
 
 def test_a_decline_offers_a_human():
     declined = [decide(r, a, TODAY) for r, a, e in TABLE if e[1] == "declined"]
-    assert len(declined) == 3
-    assert all("ask for a person" in d.message for d in declined)
+    assert {d.reason for d in declined} == set(DECLINE)
+    assert all("ask a person" in d.message for d in declined)
+
+
+def test_the_question_names_the_action():
+    account = replace(ACCOUNT, fees=(Fee(1, 300, ago(9), kind="late fee"),))
+    assert decide(FEE, account, TODAY).message == "Refund the late fee of 300 rupees?"
+    assert "send you a new card because yours was lost" in decide(CARD, ACCOUNT, TODAY).message
 
 
 def test_threshold_is_the_one_the_model_was_tuned_with():
@@ -135,26 +147,25 @@ def test_threshold_is_the_one_the_model_was_tuned_with():
 # ---------- the five rules, over a wide grid ----------
 
 REQUESTS = [
-    Request(intent, confidence, asked, fee_id, reason, limit, otp)
-    for intent, confidence, asked, fee_id, reason, limit, otp in product(
+    Request(intent, confidence, asked, fee_id, reason, limit, *yes)
+    for intent, confidence, asked, fee_id, reason, limit, yes in product(
         ["fee_refund", "card_replacement", "limit_increase", "other"],
         [0.69, 0.70],
-        [False, True],
+        [(), ("intent",), ("fee", "card_reason", "limit")],
         [None, 1, 9],
-        [None, "lost"],
+        [None, "lost", "compromised"],
         [None, 10_000, 90_000],
-        [False, True],
+        [(False, False), (True, False), (False, True)],  # confirmed, OTP passed
     )
 ]
 ACCOUNTS = [
     Account(status, (Fee(1, amount, ago(days), refunded), *others), address, replaced, 50_000)
-    for status, amount, (days, refunded), others, address, replaced in product(
+    for status, amount, (days, refunded), others, (address, replaced) in product(
         ["active", "frozen"],
         [500, 501, 2_001],
         [(10, None), (91, None), (10, ago(1))],
         [(), (NEW_REFUND,)],
-        [None, ago(3)],
-        [(), (ago(5), ago(9))],
+        [(None, ()), (ago(3), ()), (None, (ago(5), ago(9)))],
     )
 ]
 RISKS = [None, Risk(0.01, "Low"), Risk(0.99, "High")]
@@ -170,8 +181,9 @@ def grid():
 
 
 def test_grid_reaches_every_reason(grid):
-    assert len(grid) == len(REQUESTS) * len(ACCOUNTS) * 4 == 331_776
-    assert {d.reason for *_, d in grid} == set(MESSAGES) - {"bad_input"}
+    assert len(grid) == len(REQUESTS) * len(ACCOUNTS) * 4
+    known = {*ASK, *DECLINE, *TO_HUMAN, "fee_small", "fee_medium", "card_ok"}
+    assert {d.reason for *_, d in grid} == known - {"bad_input"}
 
 
 def test_rule_1_the_stricter_tier_counts(grid):
@@ -204,14 +216,24 @@ def test_rule_3_the_risk_changes_nothing_but_is_shown():
     assert decide(FEE, ACCOUNT, TODAY, risk=risk).risk is None
 
 
-def test_rule_4_no_approval_at_tier_1_without_otp(grid):
+def test_rule_4_no_approval_without_the_customers_yes_or_otp(grid):
     tier_1 = [(r, d) for r, _, _, d in grid if d.tier == 1]
     assert {r.otp_passed for r, _ in tier_1} == {True, False}
     for r, d in tier_1:
         if r.otp_passed:
             assert d.next_step == "act"
-        else:
+        else:  # a yes is not enough at tier 1
             assert (d.outcome, d.next_step) == (None, "ask_otp")
+    approved_at_0 = [r for r, _, _, d in grid if d.tier == 0 and d.outcome == "approved"]
+    assert approved_at_0 and all(r.confirmed for r in approved_at_0)
+
+
+def test_nothing_is_asked_twice(grid):
+    for r, _, _, d in grid:
+        if d.next_step == "ask_customer":
+            assert d.asks_for and d.asks_for not in r.asked
+        else:
+            assert d.asks_for is None
 
 
 def test_rule_5_every_input_gives_one_complete_result(grid):
@@ -220,7 +242,7 @@ def test_rule_5_every_input_gives_one_complete_result(grid):
         "declined": {"act"},
         "needs_info": {"ask_customer"},
         "escalated": {"human"},
-        None: {"ask_otp"},
+        None: {"ask_otp", "confirm"},
     }
     for *_, d in grid:
         assert d.next_step in steps[d.outcome]
@@ -235,13 +257,13 @@ JUNK = [None, "", "1", -1, 1.5, True, float("nan"), float("inf"), [], {}, Anythi
 
 
 def test_rule_5_bad_input_is_never_approved_or_declined():
-    good = replace(FEE, otp_passed=True)
+    good = replace(FEE, confirmed=True, otp_passed=True)
     cases = [(junk, ACCOUNT, TODAY, 0) for junk in JUNK]
     cases += [(good, junk, TODAY, 0) for junk in JUNK]
     cases += [(good, ACCOUNT, junk, 0) for junk in JUNK]
     cases += [(good, ACCOUNT, TODAY, junk) for junk in [*JUNK, 4]]
-    for name, junk in product(["intent", "confidence", "asked_before", "otp_passed"], JUNK):
-        if not (name in ("asked_before", "otp_passed") and junk is True):
+    for name, junk in product(["intent", "confidence", "asked", "confirmed", "otp_passed"], JUNK):
+        if not (name in ("confirmed", "otp_passed") and junk is True):
             cases.append((replace(good, **{name: junk}), ACCOUNT, TODAY, 0))
     for name, junk in product(["status", "address_changed_on", "credit_limit"], JUNK):
         if not (name == "address_changed_on" and junk is None):
@@ -258,6 +280,8 @@ def test_rule_5_bad_input_is_never_approved_or_declined():
         (good, with_fee(500, -1), TODAY, 0),  # charged tomorrow
         (good, with_fee(500, 10, ago(20)), TODAY, 0),  # refunded before it was charged
         (good, with_fee(500, 10, None, Fee(1, 100, ago(3))), TODAY, 0),  # the same id twice
+        (good, replace(ACCOUNT, fees=(Fee(NO_SUCH_FEE, 500, ago(3)),)), TODAY, 0),
+        (replace(good, asked=("name",)), ACCOUNT, TODAY, 0),
         (replace(good, fee_id="1"), ACCOUNT, TODAY, 0),
         (replace(LIMIT, requested_limit=60_000.5), ACCOUNT, TODAY, 0),
     ]

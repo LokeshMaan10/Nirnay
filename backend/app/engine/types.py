@@ -10,6 +10,7 @@ class Fee:
     amount: int  # whole rupees
     charged_on: date
     refunded_on: date | None = None
+    kind: str = "fee"  # for example "late fee"; only used in the text for the customer
 
 
 @dataclass(frozen=True)
@@ -24,14 +25,18 @@ class Account:
     credit_limit: int
 
 
+NO_SUCH_FEE = 0  # the customer described a fee that is not on the account; real ids start at 1
+
+
 @dataclass(frozen=True)
 class Request:
     intent: str  # fee_refund, card_replacement, limit_increase or other
     confidence: float
-    asked_before: bool = False  # the customer was already asked once what they want
+    asked: tuple[str, ...] = ()  # what we asked already: intent, fee, card_reason, limit
     fee_id: int | None = None  # None: it is unclear which fee is meant
     card_reason: str | None = None
     requested_limit: int | None = None
+    confirmed: bool = False  # the customer said yes to "Refund the late fee of 300 rupees?"
     otp_passed: bool = False
 
 
@@ -46,10 +51,11 @@ class Risk:
 @dataclass(frozen=True)
 class Decision:
     tier: int  # 0 act, 1 act after OTP, 2 a human decides, 3 escalate, no action
-    # approved, declined, needs_info or escalated. None: waiting for the OTP.
+    # approved, declined, needs_info or escalated. None: waiting for the customer's yes or OTP.
     outcome: str | None
-    next_step: str  # act, ask_otp, ask_customer or human
+    next_step: str  # act, confirm, ask_otp, ask_customer or human
     reason: str  # a short code, saved in the audit log
     message: str  # a plain sentence for the customer
     policy_version: str
+    asks_for: str | None = None  # with ask_customer: intent, fee, card_reason or limit
     risk: Risk | None = None

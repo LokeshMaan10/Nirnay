@@ -9,7 +9,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import get_engine
-from app.models import AuditLog, Card, Customer, Fee, ServiceRequest
+from app.models import AuditLog, Card, Conversation, Customer, DemoSession, Fee, ServiceRequest
 
 pytestmark = pytest.mark.db
 
@@ -22,11 +22,27 @@ def db():
 
 
 @pytest.fixture
-def request_id(db):
+def session_id(db):
     customer = Customer(label="placeholder", is_placeholder=True)
     db.add(customer)
     db.flush()
-    request = ServiceRequest(customer_id=customer.id, intent="fee_refund", fields={"fee_id": 1})
+    conversation = Conversation(customer_id=customer.id)
+    db.add(conversation)
+    db.flush()
+    demo = DemoSession(customer_id=customer.id, conversation_id=conversation.id)
+    db.add(demo)
+    db.flush()
+    return demo.id
+
+
+def request_row(session_id, **changes):
+    values = {"intent": "fee_refund", "confidence": 0.9, "fields": {"fee_id": 1}, "trust_tier": 0}
+    return ServiceRequest(session_id=session_id, **{**values, **changes})
+
+
+@pytest.fixture
+def request_id(db, session_id):
+    request = request_row(session_id)
     db.add(request)
     db.flush()
     return request.id
@@ -34,9 +50,10 @@ def request_id(db):
 
 def audit_row(**changes):
     values = {
+        "actor": "system",
         "input": {"text": "placeholder"},
-        "model_versions": {"intent": 1, "risk": 1},
-        "policy_version": "proposed-1",
+        "model_versions": {"intent": 1, "risk": 2},
+        "policy_version": "1.0",
         "tier": 0,
         "outcome": "approved",
         "next_step": "act",
@@ -54,7 +71,7 @@ def test_audit_row_is_saved(db, request_id):
 
 
 def test_a_failure_without_a_request_can_be_logged(db):
-    db.add(audit_row(tier=3, outcome="escalated", next_step="human", reason="bad_input"))
+    db.add(audit_row(tier=3, outcome="failed", next_step="none", reason="error"))
     db.flush()
 
 
@@ -90,7 +107,8 @@ def test_a_logged_request_can_not_be_deleted(db, request_id):
         {"tier": 4},
         {"outcome": "maybe"},
         {"next_step": "guess"},
-        {"outcome": None},  # only allowed while waiting for the OTP
+        {"actor": "nobody"},
+        {"outcome": None},  # only allowed while waiting for a yes or the OTP
         {"policy_version": None},
     ],
 )
@@ -100,24 +118,45 @@ def test_impossible_audit_rows_are_refused(db, changes):
         db.flush()
 
 
-def test_waiting_for_the_otp_can_be_logged(db):
-    db.add(audit_row(tier=1, outcome=None, next_step="ask_otp"))
+@pytest.mark.parametrize("next_step", ["confirm", "ask_otp"])
+def test_waiting_for_the_customer_can_be_logged(db, next_step):
+    db.add(audit_row(outcome=None, next_step=next_step))
     db.flush()
 
 
-def test_ledger_keeps_whole_rupees_and_refuses_impossible_fees(db):
-    customer = Customer(label="placeholder", is_placeholder=True)
-    db.add(customer)
-    db.flush()
-    card = Card(customer_id=customer.id, credit_limit=50_000, issued_on=date(2026, 1, 1))
+def test_ledger_keeps_whole_rupees_and_refuses_impossible_fees(db, session_id):
+    card = Card(
+        session_id=session_id,
+        status="active",
+        credit_limit=50_000,
+        replaced_on=[date(2026, 1, 1)],
+    )
     db.add(card)
     db.flush()
-    fee = Fee(card_id=card.id, kind="late", amount=500, charged_on=date(2026, 6, 1))
+    fee = Fee(card_id=card.id, kind="late fee", amount=500, charged_on=date(2026, 6, 1))
     db.add(fee)
     db.flush()
     db.refresh(fee)
+    db.refresh(card)
     assert type(fee.amount) is int and fee.amount == 500
-    db.add(Fee(card_id=card.id, kind="late", amount=0, charged_on=date(2026, 6, 1)))
+    assert card.replaced_on == [date(2026, 1, 1)]
+    db.add(Fee(card_id=card.id, kind="late fee", amount=0, charged_on=date(2026, 6, 1)))
+    with pytest.raises(IntegrityError):
+        db.flush()
+
+
+def test_a_session_has_one_card(db, session_id):
+    for _ in range(2):
+        db.add(Card(session_id=session_id, status="active", credit_limit=1))
+    with pytest.raises(IntegrityError):
+        db.flush()
+
+
+def test_the_customer_is_asked_about_one_request_at_a_time(db, session_id):
+    for waiting_for in ("human", "human", None, "otp"):  # these can exist side by side
+        db.add(request_row(session_id, waiting_for=waiting_for))
+    db.flush()
+    db.add(request_row(session_id, waiting_for="fee"))
     with pytest.raises(IntegrityError):
         db.flush()
 

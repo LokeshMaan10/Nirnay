@@ -30,6 +30,8 @@ def get_engine() -> Engine:
             pool_size=3,
             max_overflow=2,
             connect_args={"connect_timeout": 10},
+            # Errors can end up in the server log. Keep messages and hashes out of them.
+            hide_parameters=True,
         )
     return _engine
 

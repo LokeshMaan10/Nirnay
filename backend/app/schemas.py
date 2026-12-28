@@ -4,17 +4,28 @@ import uuid
 from datetime import datetime
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
+
+
+def _no_nul(text: str) -> str:
+    if "\x00" in text:
+        raise ValueError("The text contains a character that can't be saved")
+    return text
+
 
 MessageText = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=2000),
+    AfterValidator(_no_nul),
 ]
+CustomerId = Annotated[int, Field(ge=1, le=2_147_483_647)]  # what the database column can hold
 
 
 class ChatRequest(BaseModel):
-    customer_id: int
+    customer_id: CustomerId
     conversation_id: uuid.UUID | None = None
     text: MessageText
+    client_id: uuid.UUID | None = None  # the same id again returns the first answer
 
 
 class ChatResponse(BaseModel):

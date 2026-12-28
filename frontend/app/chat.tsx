@@ -17,6 +17,9 @@ export default function Chat() {
   const [loading, setLoading] = useState(true);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [sending, setSending] = useState(false);
+  // The id of a message that failed. Sending the same text again keeps the id, so the
+  // server can tell that it is the same message and saves it only once.
+  const failed = useRef<{ text: string; id: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Fill the dropdown on first load, and again when "Try again" is pressed.
@@ -67,11 +70,13 @@ export default function Chat() {
     if (customerId === null || !canSend) return;
     const mine: Message = { id: Date.now(), role: "customer", text: trimmed };
     setMessages((list) => [...list, mine]);
+    const clientId = failed.current?.text === trimmed ? failed.current.id : crypto.randomUUID();
+    failed.current = null;
     setText("");
     setError(null);
     setSending(true);
     try {
-      const answer = await sendMessage(customerId, conversationId, trimmed);
+      const answer = await sendMessage(customerId, conversationId, trimmed, clientId);
       setConversationId(answer.conversation_id);
       setMessages((list) => [
         ...list,
@@ -81,6 +86,7 @@ export default function Chat() {
       // Take the message back out of the list and into the box, ready to resend.
       setMessages((list) => list.filter((m) => m.id !== mine.id));
       setText(trimmed);
+      failed.current = { text: trimmed, id: clientId };
       setError((e as Error).message);
     } finally {
       setSending(false);
