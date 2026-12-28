@@ -29,6 +29,8 @@ FEES = [LATE, CASH]
         ("300 rupees and 450", [300, 450]),
         ("20% in 5 days, 3rd time, card ending 1234", []),
         ("99.50", []),
+        ("50 hazaar", [50_000]),
+        ("300 rupaye 5 din pehle", [300]),
     ],
 )
 def test_amounts(text, values):
@@ -51,6 +53,21 @@ def test_amounts(text, values):
         ("refund my fee", None),
         ("refund the late fee and the cash fee", None),
         ("refund the 300 or the 450", None),
+        # both fees are mentioned, but only one should come back
+        ("I see a late fee of 300 and a cash fee of 450. Please refund the cash fee", 2),
+        ("late fee and cash fee on one bill! Reverse the late one", 1),
+        ("refund the late fee, not the cash fee", 1),
+        ("300 wala wapas karo, 450 wala nahi", 1),
+        ("two fees: 300 and 450. Refund the smaller one", 1),
+        ("the bigger fee please", 2),
+        ("refund the older one", 2),
+        ("sabse nayi fee wapas karo", 1),
+        # still open: Nirnay must ask
+        ("refund both fees", None),
+        ("late fee aur cash fee dono wapas karo", None),
+        ("300 and 450, please refund", None),
+        ("refund the bigger or the smaller one", None),
+        ("late fee aur cash fee lagi hai. Wapas karo", None),
         ("refund the late fee of 450", NO_SUCH_FEE),
         ("refund the 700 rupees fee", NO_SUCH_FEE),
         ("refund my annual fee", NO_SUCH_FEE),
@@ -75,6 +92,8 @@ def test_a_refunded_fee_is_only_meant_when_it_is_described():
 def test_two_equal_fees_are_never_guessed():
     twin = Fee(3, 300, TODAY - timedelta(days=2), kind="late fee")
     assert find_fee(["refund the late fee of 300"], [LATE, twin], TODAY) is None
+    assert find_fee(["refund the smaller late fee"], [LATE, twin], TODAY) is None
+    assert find_fee(["refund the late fee from 2 din pehle"], [LATE, twin], TODAY) == 3
 
 
 def test_the_newest_message_counts_most():
@@ -106,6 +125,23 @@ def test_an_answer_without_a_clue_does_not_hide_the_first_message():
         ("my card is not lost, it is damaged", "damaged"),
         ("someone has stolen my card", "stolen"),
         ("I need a new card", None),
+        ("mera card gum ho gaya", "lost"),
+        ("I left my card in a taxi", "lost"),
+        ("card nahi mil raha", "lost"),
+        ("kisi ne card chura liya", "stolen"),
+        ("the ATM did not return my card", "swallowed"),
+        ("machine card kha gayi", "swallowed"),
+        ("my card melted in the car", "damaged"),
+        ("the chip stopped working", "damaged"),
+        ("card kho nahi gaya, toot gaya hai", "damaged"),
+        # in doubt, the reason that goes to a human
+        ("card number leak ho gaya", "compromised"),
+        ("kisi ke paas mera card number hai", "compromised"),
+        ("I keep getting an OTP that I never asked for", "compromised"),
+        ("a shop took a photo of my card", "compromised"),
+        ("card stolen, and someone is using it", "compromised"),
+        ("card details chori ho gayi", "compromised"),
+        ("my card is not working", None),
     ],
 )
 def test_card_reason(text, reason):
@@ -123,6 +159,16 @@ def test_card_reason(text, reason):
         ("20,000 more please", 70_000),
         ("increase it to ₹1.5 lakh", 150_000),
         ("make it 75k", 75_000),
+        ("60 hazaar se 90 hazaar kar do", 90_000),
+        ("limit 1 lakh tak badha do", 100_000),
+        ("mujhe 2 lakh ki limit chahiye", 200_000),
+        ("aur 10,000 badha do", 60_000),
+        ("please double my limit", 100_000),
+        ("90,000 badha do", None),  # up to 90,000, or 90,000 more?
+        ("increase my limit 80,000 please", None),
+        ("I pay 9,000, do you raise limits?", None),
+        ("my 50k limit is used up, raise it", None),
+        ("I spent 9,000 today, raise my limit", None),
         ("increase my limit 80,000", None),  # a new total, or 80,000 more?
         ("increase my limit", None),
         ("to 80,000 or to 90,000", None),

@@ -49,7 +49,10 @@ NEAR = rf"([^\w.!?]+(?!{FEE}\b)\w+){{0,5}}?[^\w.!?]+"
 
 PROBLEMS = "|".join(extract.CARD_PROBLEMS.values())
 OTHER_CARD = r"(platinum|gold|premium|cashback|travel|virtual|second|add.?on|different)"
-SHOP = r"(orders?|merchant|seller|store|shop|flight|tickets?|hotel|products?|amazon|flipkart)"
+SHOP = (
+    r"(orders?|merchant|seller|store|shop|flight|tickets?|hotel|products?|items?|bought"
+    r"|purchase\w*|amazon|flipkart)"
+)
 
 # A problem counts even if no new card is asked for.
 CARD_PROBLEM = [
@@ -96,7 +99,10 @@ def find_requests(text: str) -> tuple[str, ...]:
         wants_fee = _has(r"(refund\w*|waive)", text) and not _has(SHOP, text)
     if wants_fee:
         found.append("fee_refund")
-    problem = any(_has(f"({pattern})", text) for pattern in CARD_PROBLEM)
+    problem = any(_has(f"({pattern})", text) for pattern in CARD_PROBLEM) or any(
+        "card" in match[0]  # "the machine kept my card" has the card in the middle
+        for match in re.finditer(rf"\b({PROBLEMS})\b", text)
+    )
     new_card = any(_has(f"({pattern})", text) for pattern in NEW_CARD)
     if _has("card", text) and (problem or (new_card and not _has(OTHER_CARD, text))):
         found.append("card_replacement")

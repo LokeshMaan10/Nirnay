@@ -14,6 +14,8 @@ MAX_LIMIT = 10_000_000  # one crore; a higher number is surely a mistake
 UNITS = {
     "k": 1_000,
     "thousand": 1_000,
+    "hazaar": 1_000,
+    "hazar": 1_000,
     "lakh": 100_000,
     "lac": 100_000,
     "l": 100_000,
@@ -22,13 +24,13 @@ UNITS = {
 AMOUNT = re.compile(
     r"(?P<money>₹|\brs\b\.?|\binr\b)?\s*(?<![\d.,/-])"
     r"(?P<number>\d{1,3}(?:,\d{2,3})+|\d+)(?P<decimals>\.\d+)?(?![\d/-])"
-    r"(?:\s*(?P<unit>k|thousand|lakh|lac|l|crore)s?\b)?"
-    r"(?P<after>\s*(?:rupees?|rs|inr|₹))?",
+    r"(?:\s*(?P<unit>k|thousand|hazaar|hazar|lakh|lac|l|crore)s?\b)?"
+    r"(?P<after>\s*(?:rupees?|rupaye|rupay|rs|inr|₹))?",
     re.IGNORECASE,
 )
 # A number followed by one of these is not an amount: "5 days", "20%", "3rd".
 NOT_MONEY = re.compile(
-    r"\s*(%|percent|days?|weeks?|months?|years?|yrs?|hours?|minutes?|times|st\b|nd\b|rd\b|th\b)",
+    r"\s*(%|percent|days?|weeks?|months?|years?|yrs?|din|hafte|mahine|saal|hours?|minutes?|times|st\b|nd\b|rd\b|th\b)",
     re.IGNORECASE,
 )
 
@@ -97,9 +99,11 @@ def _fits(fee: Fee, kinds: set[str], values: set[int], days: set[tuple[int, int]
 
 
 def _relative_day(text: str, today: date) -> date | None:
-    if match := re.search(r"\b(\d{1,3})\s+days?\s+(ago|back)\b", text, re.IGNORECASE):
+    if match := re.search(
+        r"\b(\d{1,3})\s+(?:days?|din)\s+(?:ago|back|pehle)\b", text, re.IGNORECASE
+    ):
         return today - timedelta(days=int(match[1]))
-    if re.search(r"\byesterday\b", text, re.IGNORECASE):
+    if re.search(r"\b(yesterday|kal)\b", text, re.IGNORECASE):
         return today - timedelta(days=1)
     return None
 
@@ -130,6 +134,42 @@ def _find_fee_in(text: str, fees: Sequence[Fee], today: date) -> int | None:
     return matches[0].id if len(matches) == 1 else None
 
 
+# "The smaller one": how to choose between fees by comparing them.
+COMPARE = [
+    (r"small(er|est)|low(er|est)|less(er)?|chhot[aeiou]|kam wal[aei]", lambda fee: fee.amount),
+    (r"big(ger|gest)|larg(er|est)|high(er|est)|bad[aei] wal[aei]", lambda fee: -fee.amount),
+    (r"old(er|est)|puran[aei]", lambda fee: fee.charged_on),
+    (r"new(er|est)|latest|recent|nay[aei]|nayi", lambda fee: -fee.charged_on.toordinal()),
+]
+ALL = r"\b(both|dono|all|sab|each|every)\b"
+WANTS_BACK = r"\b(refund\w*|revers\w+|waiv\w+|wapas|remove|cancel|back)\b"
+# "not the 450 one", "450 wali nahi"
+NOT_THIS = (
+    r"\b(not|except|leave|keep)\s+(the\s+|my\s+)?((?!\b(but|only|refund)\b)[^.,;!?])*"
+    r"|[^.,;!?]*\bwal[aei]\s+(nahin?|mat|rehne do)\b"
+)
+
+
+def _choose_between(text: str, fees: Sequence[Fee], today: date) -> int | None:
+    """The text mentions several fees. Which one should come back? None if that stays open."""
+    if re.search(ALL, text, re.IGNORECASE):
+        return None
+    without = re.sub(NOT_THIS, " ", text, flags=re.IGNORECASE)
+    # The part that asks for the money counts more than the part that only lists the fees.
+    parts = [p for p in re.split(r"(?<!\brs)[.;!?]+(?!\d)", without, flags=re.I)]
+    asking = [part for part in parts if re.search(WANTS_BACK, part, re.IGNORECASE)]
+    for part in [" . ".join(asking), without]:
+        if any(_clues(part, fees)):
+            found = _find_fee_in(part, fees, today)
+            if found:  # neither unclear nor NO_SUCH_FEE
+                return found
+        open_fees = [fee for fee in fees if fee.refunded_on is None]
+        ways = [key for words, key in COMPARE if re.search(rf"\b({words})\b", part, re.I)]
+        if len(ways) == 1 and len({ways[0](fee) for fee in open_fees}) == len(open_fees) > 1:
+            return min(open_fees, key=ways[0]).id
+    return None
+
+
 def find_fee(texts: Sequence[str], fees: Sequence[Fee], today: date) -> int | None:
     """The id of the fee, NO_SUCH_FEE, or None if it is not clear.
 
@@ -142,7 +182,9 @@ def find_fee(texts: Sequence[str], fees: Sequence[Fee], today: date) -> int | No
         found = _find_fee_in(texts[-1], fees, today)
         if found is not None:
             return found
-    return _find_fee_in(" . ".join(texts), fees, today)
+    everything = " . ".join(texts)
+    found = _find_fee_in(everything, fees, today)
+    return _choose_between(everything, fees, today) if found is None else found
 
 
 # ---------- card ----------
@@ -150,23 +192,31 @@ def find_fee(texts: Sequence[str], fees: Sequence[Fee], today: date) -> int | No
 NEGATED = (
     r"\b(not|never|isn't|wasn't|hasn't|haven't|didn't|did not|nor)\s+(been\s+|yet\s+|get\s+)?"
     r"(lost|lose|stolen|damaged?|broken|break|swallowed|misplaced)\b"
-    r"|\b(kho|gum|chori|damage|toot)\s+nahin?\b"
+    r"|\b(kho|gum|chori|damaged?|toot)\s+(ho\s+)?nahin?\b"
 )
 # Checked in this order. "Card details stolen" must not be read as "card stolen".
 CARD_PROBLEMS = {
     "compromised": r"compromis\w*|hacked|cloned|skimm\w*|leaked|phish\w*"
     r"|(details?|number|info\w*|data|cvv|pin|otp)\b.{0,30}"
-    r"\b(stolen|stole|taken|copied|shared|exposed|leaked)"
-    r"|(stole|stolen|copied|shared)\b.{0,20}\b(details?|number|info\w*|data|cvv|pin)"
-    r"|(some\s?one|some\s?body|stranger)\b.{0,20}\b(using|used|uses)"
-    r"|(has|have|having|knows|got)\W+(\w+\W+){0,2}(details?|number|cvv|pin)",
-    "stolen": r"stolen|stole|theft|robbed|robbery|snatched|pickpocket\w*|thief|chori",
-    "swallowed": r"swallow\w*|(machine|atm)\b.{0,25}\b(ate|eaten|kept|took|retained|captured)"
-    r"|(stuck|trapped)\b.{0,20}\b(atm|machine)",
+    r"\b(stolen|stole|taken|copied|shared|exposed|leak\w*|chori|chura\w*)"
+    r"|(stole|stolen|copied|shared|leak\w*)\b.{0,20}\b(details?|number|info\w*|data|cvv|pin)"
+    r"|(some\s?one|some\s?body|stranger|koi)\b.{0,20}\b(using|used|uses|use kar)"
+    r"|(has|have|having|knows|got|kisi ke paas)\W+(\w+\W+){0,3}(details?|number|cvv|pin)"
+    # a code that nobody asked for, a photo of the card
+    r"|otps?\b.{0,20}\b(didn't|did not|never|without)\W+(\w+\W+)?(ask\w*|request\w*)"
+    r"|(photo|picture|screenshot)s?\W+(\w+\W+){0,3}card|card\b.{0,30}\b(photo|picture)",
+    "stolen": r"stolen|stole|theft|robbed|robbery|mugged|snatched|pickpocket\w*|thief|chori"
+    r"|chura\w*",
+    "swallowed": r"swallow\w*|(machine|atm)\b.{0,40}\b(ate|eaten|kept|took|retained|captured"
+    r"|(didn't|did not|won't|not)\W+(return|give)|rakh li\w*|kha gay[ai]|kha liya|nigal\w*"
+    r"|ph?as gay[ai])|(stuck|trapped)\b.{0,20}\b(atm|machine)",
     "lost": r"lost|lose|losing|misplaced|missing|can't find|cannot find|can not find|left it"
-    r"|kho gaya|gum ho gaya",
-    "damaged": r"damaged?|broken?|broke|snapped|cracked|bent|torn|scratched|melted|chip\b.{0,20}\b"
-    r"(not working|doesn't work|faulty|dead)|worn out|toot gaya|cut in half",
+    r"|(left|dropped)\W+(\w+\W+)?card|kho (gay[ai]|diya|di)|gum (ho )?gay[ai]|reh gay[ai]"
+    r"|ch?h?oot gay[ai]|nahin? mil rah[ai]",
+    "damaged": r"damaged?|broken?|broke|snapped|crack\w*|bent|torn|scratched|melt\w*|burn(t|ed)?"
+    r"|chewed|worn out|cut in half|toot gay[ai]|toot[ai]|jal gay[ai]|kharab ho gay[ai]"
+    r"|(chip|strip|stripe|tap)\b.{0,20}\b(not working|doesn't work|isn't working|stopped"
+    r"|faulty|dead|kaam nahin?)",
 }
 # Also a sign of stolen details once we know that it is about a card. Alone it proves nothing:
 # an angry customer may call a fee a fraud.
@@ -196,6 +246,11 @@ BEFORE_TARGET = r"\b(to|upto|till|until|limit\W+(of|as|be|is|should be)|make\W+i
 NOT_TARGET = r"\b(due|thanks|according|compared|close|next)\W+to\W*$"
 BEFORE_STEP = r"\b(by|extra|additional|another|(increase|raise|hike|addition)\W+of|add)\W*$"
 AFTER_STEP = r"\W*(more|extra|additional|higher|on top)\b"
+# "1 lakh tak", "1 lakh kar do", "2 lakh ki limit chahiye"
+WISH = r"(kar\s?(do|dijiye|de|na|wani|wana)|karo|karwa\w*|chahiye|de\s?do|do(?!\W+you))"
+AFTER_TARGET = rf"\W*(tak\b|{WISH}\b|(ki\W+|ka\W+)?(credit\W+)?limit\W+{WISH}\b)"
+RAISE_BY = r"\W*(se\W+)?(badh|barh)\w*"  # "5,000 badha do"
+DOUBLE = r"\b(double|twice)\b.{0,20}\blimit\b|\blimit\b.{0,20}\bdouble\b"
 CURRENT = (
     r"\b(from|currently|current(\W+\w+)?|now|existing(\W+\w+)?|earn\w*|salary|income)\W+(\w+\W+)?$"
 )
@@ -213,17 +268,23 @@ def find_limit(texts: Sequence[str], current: int, answering: bool = False) -> i
 def _find_limit_in(text: str, current: int, answering: bool) -> int | None:
     targets, steps, bare = set(), set(), set()
     for value, _, start, end in amounts(text):
-        before = text[:start].rstrip("₹ ")
-        if re.search(BEFORE_STEP, before, re.I) or re.match(AFTER_STEP, text[end:], re.I):
+        before, after = text[:start].rstrip("₹ "), text[end:]
+        if re.search(BEFORE_STEP, before, re.I) or re.match(AFTER_STEP, after, re.I):
             steps.add(value)
+        elif re.match(RAISE_BY, after, re.I):
+            # A new limit can't be below the current one, so a small amount is what to add.
+            # "Badha do" with a larger amount can mean both, so that is asked.
+            (steps if value < current else bare).add(value)
         elif re.search(NOT_TARGET, before, re.I) or re.search(CURRENT, before, re.I):
             continue
-        elif re.search(BEFORE_TARGET, before, re.I):
+        elif re.search(BEFORE_TARGET, before, re.I) or re.match(AFTER_TARGET, after, re.I):
             targets.add(value)
         else:
             bare.add(value)
     # "to 80,000" is clear. A number alone is only clear as the answer to our question.
     wanted = targets | {current + step for step in steps}
+    if not wanted and re.search(DOUBLE, text, re.IGNORECASE):
+        wanted = {2 * current}
     if not wanted and answering:
         wanted = bare
     if len(wanted) != 1:
