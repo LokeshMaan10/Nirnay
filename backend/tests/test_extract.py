@@ -58,7 +58,7 @@ def test_amounts(text, values):
         ("late fee and cash fee on one bill! Reverse the late one", 1),
         ("refund the late fee, not the cash fee", 1),
         ("300 wala wapas karo, 450 wala nahi", 1),
-        ("two fees: 300 and 450. Refund the smaller one", 1),
+        ("two fees: 300 and 450. I only want the smaller one back", 1),
         ("the bigger fee please", 2),
         ("refund the older one", 2),
         ("sabse nayi fee wapas karo", 1),

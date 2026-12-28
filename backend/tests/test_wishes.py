@@ -63,7 +63,7 @@ FEE, CARD, LIMIT = "fee_refund", "card_replacement", "limit_increase"
         ("my last refund was a year ago. I lost my card", {CARD}),
         # two or more
         ("refund the late fee, and my card was stolen", {FEE, CARD}),
-        ("late fee wapas karo aur limit bhi badha do", {FEE, LIMIT}),
+        ("late fee wapas karo aur limit bhi barha dijiye", {FEE, LIMIT}),
         ("my card is broken and I want a higher limit", {CARD, LIMIT}),
         ("refund the over-limit fee and raise my limit", {FEE, LIMIT}),
         ("card chori ho gaya, 300 ka late fee bhi laga hai", {FEE, CARD}),
