@@ -4,9 +4,6 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-import joblib
-import sklearn
-
 _model = None
 _threshold = None
 
@@ -22,6 +19,10 @@ class IntentResult:
 
 def load(folder: Path) -> None:
     global _model, _threshold
+    # Imported here, so the app needs no memory for them when this model is switched off.
+    import joblib
+    import sklearn
+
     _model = _threshold = None  # if loading fails, no old model stays behind
     details = json.loads((folder / "intent.json").read_text(encoding="utf-8"))
     if details["scikit_learn"] != sklearn.__version__:
