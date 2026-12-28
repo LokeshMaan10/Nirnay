@@ -1,4 +1,4 @@
-"""The two trained models. Nothing here is connected to /chat yet."""
+"""The two trained models."""
 
 import logging
 from pathlib import Path

@@ -1,0 +1,575 @@
+"""What happens with a customer's message or button press.
+
+Every function here runs inside one database transaction that starts by locking the card row.
+So two actions on the same account always run one after the other, and either everything is
+saved (action, message, audit row) or nothing is.
+"""
+
+import uuid
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from app import extract, otp, trust
+from app.config import get_settings
+from app.engine import Account, Decision, Request, decide, policy
+from app.engine import Fee as EngineFee
+from app.ml import intent as intent_model
+from app.ml import risk as risk_model
+from app.models import (
+    AuditLog,
+    Card,
+    Conversation,
+    Customer,
+    DemoSession,
+    Fee,
+    Message,
+    ServiceRequest,
+)
+from app.profiles import PROFILES
+
+INDIA = timezone(timedelta(hours=5, minutes=30))
+DEMO_NOTE = "This is a demo: no real card or money."
+
+
+class NotFound(Exception):
+    """There is no such session or request."""
+
+
+class NotPossible(Exception):
+    """A button that no longer fits, or an action that can't be done any more."""
+
+
+@dataclass(frozen=True)
+class Button:
+    action: str  # intent, fee, card_reason, yes, no, code or person
+    value: str = ""
+
+
+def now() -> datetime:
+    return datetime.now(INDIA)
+
+
+# ---------- sessions ----------
+
+
+def start_session(db: Session, customer_id: int) -> uuid.UUID:
+    """Make a private copy of an invented demo customer."""
+    customer = db.get(Customer, customer_id)
+    if customer is None or customer.profile not in PROFILES:
+        raise NotFound
+    profile, today = PROFILES[customer.profile], now().date()
+
+    def ago(days: int | None) -> date | None:
+        return None if days is None else today - timedelta(days=days)
+
+    conversation = Conversation(customer_id=customer.id)
+    db.add(conversation)
+    db.flush()
+    session = DemoSession(customer_id=customer.id, conversation_id=conversation.id)
+    db.add(session)
+    db.flush()
+    card = Card(
+        session_id=session.id,
+        status=profile.status,
+        credit_limit=profile.credit_limit,
+        address_changed_on=ago(profile.address_changed_days_ago),
+        replaced_on=[ago(days) for days in profile.replaced_days_ago],
+    )
+    db.add(card)
+    db.flush()
+    for fee in profile.fees:
+        db.add(
+            Fee(
+                card_id=card.id,
+                kind=fee.kind,
+                amount=fee.amount,
+                charged_on=ago(fee.days_ago),
+                refunded_on=ago(fee.refunded_days_ago),
+            )
+        )
+    return session.id
+
+
+def lock(db: Session, session_id: uuid.UUID) -> tuple[DemoSession, Card]:
+    """Everybody who wants to change this account waits here until the one before is done."""
+    session = db.get(DemoSession, session_id)
+    if session is None:
+        raise NotFound
+    card = db.scalar(
+        select(Card)
+        .where(Card.session_id == session_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return session, card
+
+
+def read_account(db: Session, card: Card) -> Account:
+    # populate_existing: read again from the database, don't trust an older copy in memory
+    query = select(Fee).where(Fee.card_id == card.id).order_by(Fee.id)
+    fees = db.scalars(query.execution_options(populate_existing=True)).all()
+    return Account(
+        status=card.status,
+        fees=tuple(EngineFee(f.id, f.amount, f.charged_on, f.refunded_on, f.kind) for f in fees),
+        address_changed_on=card.address_changed_on,
+        replaced_on=tuple(card.replaced_on),
+        credit_limit=card.credit_limit,
+    )
+
+
+# ---------- a message or a button ----------
+
+
+def handle(
+    db: Session,
+    session_id: uuid.UUID,
+    client_id: uuid.UUID,
+    text: str | None = None,
+    button: Button | None = None,
+) -> None:
+    session, card = lock(db, session_id)
+    if db.scalar(
+        select(Message.id).where(
+            Message.conversation_id == session.conversation_id, Message.client_id == client_id
+        )
+    ):
+        return  # sent again after a timeout: it was handled the first time
+
+    waiting = db.scalar(
+        select(ServiceRequest)
+        .where(
+            ServiceRequest.session_id == session_id,
+            ServiceRequest.waiting_for.is_not(None),
+            ServiceRequest.waiting_for != "human",
+        )
+        .execution_options(populate_existing=True)
+    )
+    if button is not None:
+        _press(db, session, card, waiting, button, client_id)
+        return
+
+    codes = db.execute(
+        select(ServiceRequest.id, ServiceRequest.otp_hash).where(
+            ServiceRequest.session_id == session_id, ServiceRequest.otp_hash.is_not(None)
+        )
+    ).all()
+    safe = otp.hide(text, [tuple(row) for row in codes])
+    if safe != text and waiting is not None and waiting.waiting_for == "otp":
+        # The customer typed the code into the message box instead of the code box.
+        only_code = "".join(filter(str.isdigit, text))
+        _press(db, session, card, waiting, Button("code", only_code), client_id)
+        return
+    say(db, session, "customer", safe, client_id)
+
+    if waiting is not None and waiting.waiting_for in ("confirm", "otp"):
+        if extract.is_no(safe):
+            _cancel(db, session, waiting, "customer_said_no", "Okay, I haven't changed anything.")
+            return
+        if waiting.waiting_for == "confirm" and extract.is_yes(safe):
+            _continue(db, session, card, waiting, {"text": safe}, confirmed=True)
+            return
+        # Something else: put the old request aside and look at the new message.
+        _cancel(db, session, waiting, "new_message", None)
+        waiting = None
+
+    if waiting is not None:
+        waiting.fields = {**waiting.fields, "texts": [*waiting.fields["texts"], safe]}
+        if waiting.waiting_for == "intent":
+            waiting.intent, waiting.confidence = _classify(safe)
+        _continue(db, session, card, waiting, {"text": safe})
+        return
+    intent, confidence = _classify(safe)
+    request = _new_request(db, session, intent, confidence, {"texts": [safe]})
+    _continue(db, session, card, request, {"text": safe})
+
+
+def _classify(text: str) -> tuple[str, float]:
+    result = intent_model.classify(text)
+    if not result.available:
+        return "other", 0.0  # leads to the question with the three request types
+    return result.intent, result.confidence
+
+
+def _new_request(
+    db: Session, session: DemoSession, intent: str, confidence: float, fields: dict
+) -> ServiceRequest:
+    request = ServiceRequest(
+        session_id=session.id, intent=intent, confidence=confidence, fields=fields, trust_tier=0
+    )
+    request.asked = []
+    request.otp_tries = 0
+    db.add(request)
+    db.flush()
+    return request
+
+
+def _press(
+    db: Session,
+    session: DemoSession,
+    card: Card,
+    waiting: ServiceRequest | None,
+    button: Button,
+    client_id: uuid.UUID,
+) -> None:
+    """A button only counts if it is one of those that the page may show right now."""
+    if button.action == "person":
+        request = waiting or latest_request(db, session.id)
+        if not can_ask_person(request) or button.value != str(request.id):
+            raise NotPossible
+        say(db, session, "customer", "I want to talk to a person.", client_id)
+        otp.forget(request.id)
+        _to_human(db, session, request, "customer_asked_person", actor="customer")
+        return
+
+    if waiting is None:
+        raise NotPossible
+    asked_for, value = waiting.waiting_for, button.value
+    if button.action == "code" and asked_for == "otp":
+        say(db, session, "customer", "I entered the code.", client_id)
+        _check_code(db, session, card, waiting, value)
+    elif button.action == "no" and asked_for in ("confirm", "otp"):
+        say(db, session, "customer", "No, cancel this.", client_id)
+        _cancel(db, session, waiting, "customer_said_no", "Okay, I haven't changed anything.")
+    elif button.action == "yes" and asked_for == "confirm":
+        say(db, session, "customer", "Yes", client_id)
+        _continue(db, session, card, waiting, {"button": "yes"}, confirmed=True)
+    elif button.action == asked_for:
+        label = _button_label(read_account(db, card), button)
+        say(db, session, "customer", label, client_id)
+        if asked_for == "intent":
+            waiting.intent, waiting.confidence = value, 1.0
+        else:
+            chosen = int(value) if asked_for == "fee" else value
+            name = {"fee": "fee_id", "card_reason": "card_reason"}[asked_for]
+            waiting.fields = {**waiting.fields, "chosen": {name: chosen}}
+        _continue(db, session, card, waiting, {"button": asked_for, "value": value})
+    else:
+        raise NotPossible
+
+
+INTENT_LABELS = {
+    "fee_refund": "Refund a fee",
+    "card_replacement": "Get a new card",
+    "limit_increase": "Raise my credit limit",
+}
+REASON_LABELS = {
+    "lost": "I lost it",
+    "stolen": "It was stolen",
+    "damaged": "It is damaged",
+    "swallowed": "A cash machine kept it",
+    "compromised": "Someone has my card details",
+}
+
+
+def _button_label(account: Account, button: Button) -> str:
+    """The text of a valid choice. Anything else, such as another customer's fee, is refused."""
+    if button.action == "intent" and button.value in INTENT_LABELS:
+        return INTENT_LABELS[button.value]
+    if button.action == "card_reason" and button.value in REASON_LABELS:
+        return REASON_LABELS[button.value]
+    if button.action == "fee":
+        for fee in account.fees:
+            if str(fee.id) == button.value:
+                return fee_label(fee)
+    raise NotPossible
+
+
+def fee_label(fee: EngineFee) -> str:
+    return f"{fee.kind.capitalize()} of {fee.amount:,} rupees, {fee.charged_on:%d %b %Y}"
+
+
+# ---------- deciding ----------
+
+
+def _continue(
+    db: Session,
+    session: DemoSession,
+    card: Card,
+    request: ServiceRequest,
+    came_in: dict,
+    confirmed: bool = False,
+    otp_passed: bool = False,
+) -> None:
+    """Read the account, decide, and do what was decided."""
+    account = read_account(db, card)
+    today = now().date()
+    request.fields = _details(request, account, today)
+    _check_trust(db, session, request, came_in.get("text", ""))
+
+    decision = decide(
+        Request(
+            intent=request.intent,
+            confidence=request.confidence,
+            asked=tuple(request.asked),
+            fee_id=request.fields.get("fee_id"),
+            card_reason=request.fields.get("card_reason"),
+            requested_limit=request.fields.get("requested_limit"),
+            confirmed=confirmed,
+            otp_passed=otp_passed,
+        ),
+        account,
+        today,
+        trust_tier=request.trust_tier,
+    )
+    request.tier, request.outcome, request.reason = decision.tier, decision.outcome, decision.reason
+
+    message = decision.message
+    if decision.next_step == "ask_customer":
+        request.waiting_for = decision.asks_for
+        request.asked = [*request.asked, decision.asks_for]
+    elif decision.next_step == "confirm":
+        request.waiting_for = "confirm"
+    elif decision.next_step == "ask_otp":
+        request.waiting_for = "otp"
+        request.otp_hash, request.otp_expires_at = otp.create(request.id, now())
+        request.otp_tries = 0
+    elif decision.next_step == "human":
+        _to_human(db, session, request, decision.reason, message, came_in, decision)
+        return
+    else:
+        if decision.outcome == "approved":
+            perform(db, card, request)
+            message = f"{message} {DEMO_NOTE}"
+        _finish(request)
+    say(db, session, "assistant", message)
+    audit(db, request, "system", decision.next_step, decision.reason, came_in, decision.outcome)
+
+
+def _details(request: ServiceRequest, account: Account, today: date) -> dict:
+    """What the customer wants, from a pressed button or else from their own words."""
+    fields = {k: request.fields[k] for k in ("texts", "chosen") if k in request.fields}
+    texts, chosen = fields["texts"], fields.get("chosen", {})
+    if request.intent == "fee_refund":
+        fee_id = chosen.get("fee_id") or extract.find_fee(texts, account.fees, today)
+        # Keep what was agreed on: a fee must not change between the question and the yes.
+        fields["fee_id"] = request.fields.get("fee_id") if _is_agreed(request) else fee_id
+    elif request.intent == "card_replacement":
+        fields["card_reason"] = chosen.get("card_reason") or extract.find_card_reason(texts)
+    elif request.intent == "limit_increase":
+        answering = "limit" in request.asked
+        fields["requested_limit"] = extract.find_limit(texts, account.credit_limit, answering)
+    return fields
+
+
+def _is_agreed(request: ServiceRequest) -> bool:
+    return request.waiting_for in ("confirm", "otp")
+
+
+def _check_trust(db: Session, session: DemoSession, request: ServiceRequest, text: str) -> None:
+    """Can only get stricter while a request is open."""
+    minute, day = now() - timedelta(minutes=1), now() - timedelta(days=1)
+    messages = db.scalar(
+        select(func.count())
+        .select_from(Message)
+        .where(
+            Message.conversation_id == session.conversation_id,
+            Message.role == "customer",
+            Message.created_at > minute,
+        )
+    )
+    requests = db.scalar(
+        select(func.count())
+        .select_from(ServiceRequest)
+        .where(ServiceRequest.session_id == session.id, ServiceRequest.created_at > day)
+    )
+    problems = db.scalar(
+        select(func.count(func.distinct(AuditLog.request_id))).where(
+            AuditLog.session_id == session.id,
+            AuditLog.request_id != request.id,
+            AuditLog.created_at > now() - timedelta(days=trust.PAST_DAYS),
+            or_(AuditLog.outcome == "declined", AuditLog.trust_tier >= 2),
+        )
+    )
+    result = trust.check(text, messages, requests, problems)
+    if result.tier > request.trust_tier:
+        request.trust_tier, request.trust_reason = result.tier, result.reason
+
+
+def _check_code(
+    db: Session, session: DemoSession, card: Card, request: ServiceRequest, code: str
+) -> None:
+    def log(reason: str) -> None:
+        audit(db, request, "customer", "ask_otp", reason, {}, None)
+
+    if now() >= request.otp_expires_at:
+        log("otp_expired")
+        otp.forget(request.id)
+        _to_human(
+            db, session, request, "otp_expired", "This code is too old. A person will help you."
+        )
+    elif otp.is_right(request.id, code, request.otp_hash):
+        log("otp_right")
+        otp.forget(request.id)
+        _continue(db, session, card, request, {"button": "code"}, otp_passed=True)
+    else:
+        request.otp_tries += 1
+        log("otp_wrong")
+        left = otp.TRIES - request.otp_tries
+        if left > 0:
+            say(db, session, "assistant", f"That code is not right. Tries left: {left}.")
+        else:
+            otp.forget(request.id)
+            message = "That code is not right either. A person will help you."
+            _to_human(db, session, request, "otp_failed", message)
+
+
+def perform(db: Session, card: Card, request: ServiceRequest) -> None:
+    """The action itself, in our own invented ledger. Needs the lock on the card row."""
+    today = now().date()
+    if request.intent == "fee_refund":
+        fee = db.get(Fee, request.fields["fee_id"])
+        if fee is None or fee.card_id != card.id or fee.refunded_on is not None:
+            raise NotPossible
+        fee.refunded_on = today
+    elif request.intent == "card_replacement":
+        card.replaced_on = [*card.replaced_on, today]
+    elif request.intent == "limit_increase":
+        card.credit_limit = request.fields["requested_limit"]
+    else:
+        raise NotPossible
+    db.flush()
+
+
+def _finish(request: ServiceRequest) -> None:
+    request.waiting_for = None
+    request.finished_at = now()
+
+
+def _cancel(
+    db: Session, session: DemoSession, request: ServiceRequest, reason: str, message: str | None
+) -> None:
+    otp.forget(request.id)
+    request.outcome, request.reason = "cancelled", reason
+    _finish(request)
+    if message:
+        say(db, session, "assistant", message)
+    audit(db, request, "customer", "none", reason, {}, "cancelled")
+
+
+def _to_human(
+    db: Session,
+    session: DemoSession,
+    request: ServiceRequest,
+    reason: str,
+    message: str = "A person from our team will look at your request.",
+    came_in: dict | None = None,
+    decision: Decision | None = None,
+    actor: str = "system",
+) -> None:
+    request.waiting_for, request.outcome, request.reason = "human", "escalated", reason
+    request.finished_at = None
+    if decision is None:
+        request.tier = max(request.tier or 0, 2)
+    if request.intent == "limit_increase":
+        request.risk = _risk(db, session)
+    say(db, session, "assistant", message)
+    audit(db, request, actor, "human", reason, came_in or {}, "escalated")
+
+
+def _risk(db: Session, session: DemoSession) -> dict | None:
+    """For the reviewer: band and reasons. The exact probability is not kept anywhere."""
+    customer = db.get(Customer, session.customer_id)
+    profile = PROFILES.get(customer.profile)
+    if profile is None:
+        return None
+    result = risk_model.score(profile.risk)
+    if not result.available:
+        return None
+    return {
+        "band": result.band,
+        "raises": result.raises,
+        "lowers": result.lowers,
+        "note": result.note,
+        "version": result.version,
+    }
+
+
+# ---------- small helpers ----------
+
+
+def latest_request(db: Session, session_id: uuid.UUID) -> ServiceRequest | None:
+    return db.scalar(
+        select(ServiceRequest)
+        .where(ServiceRequest.session_id == session_id)
+        .order_by(ServiceRequest.id.desc())
+        .limit(1)
+    )
+
+
+def can_ask_person(request: ServiceRequest | None) -> bool:
+    """While Nirnay asks something, or after an automatic decline of the newest request."""
+    if request is None:
+        return False
+    automatic_decline = request.outcome == "declined" and request.review_note is None
+    return automatic_decline or request.waiting_for in ("intent", "fee", "card_reason", "limit")
+
+
+def say(
+    db: Session, session: DemoSession, role: str, text: str, client_id: uuid.UUID | None = None
+) -> None:
+    db.add(
+        Message(conversation_id=session.conversation_id, role=role, text=text, client_id=client_id)
+    )
+    db.flush()
+
+
+def model_versions() -> dict:
+    return {
+        "intent": 1 if intent_model.is_loaded() else None,
+        "risk": get_settings().risk_model_version if risk_model.is_loaded() else None,
+    }
+
+
+def audit(
+    db: Session,
+    request: ServiceRequest,
+    actor: str,
+    next_step: str,
+    reason: str,
+    came_in: dict,
+    outcome: str | None,
+) -> None:
+    fields = {k: v for k, v in request.fields.items() if k not in ("texts", "chosen")}
+    facts = {"intent": request.intent, "confidence": round(request.confidence, 4), **fields}
+    if request.risk:
+        facts["risk_band"] = request.risk["band"]
+    db.add(
+        AuditLog(
+            session_id=request.session_id,
+            request_id=request.id,
+            actor=actor,
+            input={**came_in, **facts},
+            model_versions=model_versions(),
+            policy_version=policy.VERSION,
+            trust_tier=request.trust_tier,
+            trust_reason=request.trust_reason,
+            tier=request.tier if request.tier is not None else 3,
+            outcome=outcome,
+            next_step=next_step,
+            reason=reason,
+        )
+    )
+    db.flush()
+
+
+def audit_failure(db: Session, session_id: uuid.UUID | None, actor: str, error: str) -> None:
+    """After something broke and was rolled back. Only the type of the error, never its text."""
+    if session_id is not None and db.get(DemoSession, session_id) is None:
+        session_id = None
+    db.add(
+        AuditLog(
+            session_id=session_id,
+            actor=actor,
+            input={"error": error},
+            model_versions=model_versions(),
+            policy_version=policy.VERSION,
+            tier=3,
+            outcome="failed",
+            next_step="none",
+            reason="error",
+        )
+    )
+    db.commit()

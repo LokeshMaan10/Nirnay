@@ -10,6 +10,7 @@ from app.config import get_settings
 from app.db import DatabaseNotConfiguredError
 from app.ml import load_models
 from app.routers import chat, customers, health
+from app.service import NotFound, NotPossible
 
 log = logging.getLogger("uvicorn.error")
 
@@ -26,7 +27,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().origins,
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 
@@ -44,6 +45,16 @@ def _database_error(request: Request, exc: Exception) -> JSONResponse:
     """Any other database error. The two above are more specific, so they win."""
     log.error("Database error: %s", type(exc).__name__)
     return JSONResponse(status_code=500, content={"detail": "Something went wrong"})
+
+
+@app.exception_handler(NotFound)
+def _not_found(request: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse(status_code=404, content={"detail": "Not found"})
+
+
+@app.exception_handler(NotPossible)
+def _not_possible(request: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse(status_code=409, content={"detail": str(exc) or "Not possible any more"})
 
 
 app.include_router(health.router)

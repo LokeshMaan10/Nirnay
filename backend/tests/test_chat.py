@@ -1,156 +1,205 @@
+"""Input checks and technical behaviour of the chat API. The policy is in test_policy_in_chat."""
+
 import uuid
 
 import pytest
-from sqlalchemy import select
 from sqlalchemy.exc import DataError, OperationalError
 
+from app import limits, service
 from app.db import get_db
 from app.main import app
-from app.models import Conversation, Message
-from app.routers.chat import FIXED_REPLY
+from app.ml import intent as intent_model
+
+IDS = {"session_id": str(uuid.uuid4()), "client_id": str(uuid.uuid4())}
+YES = {"action": "yes"}
 
 # --- no database needed -------------------------------------------------------
 
 
-@pytest.mark.parametrize("text", ["", "   ", "x" * 2001, "a\x00b"])
-def test_bad_text_is_rejected_with_422(client_without_db, text):
-    response = client_without_db.post("/chat", json={"customer_id": 1, "text": text})
-    assert response.status_code == 422
-
-
-def test_text_of_exactly_2000_characters_passes_validation(client_without_db):
-    # With no database the handler then fails, but not with a 422.
-    with pytest.raises(AttributeError):
-        client_without_db.post("/chat", json={"customer_id": 1, "text": "x" * 2000})
-
-
-def test_missing_customer_id_is_rejected_with_422(client_without_db):
-    assert client_without_db.post("/chat", json={"text": "hello"}).status_code == 422
-
-
-@pytest.mark.parametrize("customer_id", [0, -1, 2_147_483_648, 10**30])
-def test_impossible_customer_id_is_rejected_with_422(client_without_db, customer_id):
-    body = {"customer_id": customer_id, "text": "hello"}
+@pytest.mark.parametrize(
+    "body",
+    [
+        {**IDS, "text": ""},
+        {**IDS, "text": "   "},
+        {**IDS, "text": "x" * 2001},
+        {**IDS, "text": "a\x00b"},
+        {**IDS, "button": {"action": "fee", "value": "\x00"}},
+        {**IDS, "button": {"action": "fee", "value": "1" * 41}},
+        {**IDS, "button": {"action": "approve"}},
+        {**IDS, "text": "yes", "button": YES},  # both
+        {**IDS},  # neither
+        {"client_id": IDS["client_id"], "text": "hello"},
+        {"session_id": IDS["session_id"], "text": "hello"},
+        {**IDS, "session_id": "1", "text": "hello"},
+    ],
+)
+def test_bad_input_is_rejected_with_422(client_without_db, body):
     assert client_without_db.post("/chat", json=body).status_code == 422
 
 
-def test_other_database_errors_give_plain_json_without_details(client):
+@pytest.mark.parametrize("customer_id", [0, -1, 2_147_483_648, 10**30, "x", None])
+def test_impossible_customer_id_is_rejected_with_422(client_without_db, customer_id):
+    response = client_without_db.post("/sessions", json={"customer_id": customer_id})
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("error", "code", "detail"),
+    [
+        (OperationalError, 503, "Service temporarily unavailable"),
+        (DataError, 500, "Something went wrong"),
+    ],
+)
+def test_database_errors_give_plain_json_without_details(client, error, code, detail):
     def broken_db():
-        raise DataError("INSERT secret", {}, Exception("secret-host"))
+        raise error("SELECT 1", {}, Exception("postgresql://user:hunter2@secret-host/db"))
         yield  # pragma: no cover
 
     app.dependency_overrides[get_db] = broken_db
-    response = client.post("/chat", json={"customer_id": 1, "text": "hello"})
-    assert (response.status_code, response.json()) == (500, {"detail": "Something went wrong"})
+    response = client.post("/chat", json={**IDS, "text": "hello"})
+    assert (response.status_code, response.json()) == (code, {"detail": detail})
 
 
-def test_database_down_gives_503_without_details(client):
-    secret = "postgresql://user:hunter2@secret-host.example/db"
-
-    def broken_db():
-        raise OperationalError("SELECT 1", {}, Exception(f"could not connect to {secret}"))
-        yield  # pragma: no cover
-
-    app.dependency_overrides[get_db] = broken_db
-    response = client.post("/chat", json={"customer_id": 1, "text": "hello"})
-
-    assert response.status_code == 503
-    assert response.json() == {"detail": "Service temporarily unavailable"}
-    assert "secret-host" not in response.text
-    assert "hunter2" not in response.text
+def test_limit_counts_in_a_window(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(limits.time, "monotonic", lambda: clock[0])
+    limit = limits.Limit(2, 60)
+    limit.check("a")
+    limit.check("a")
+    with pytest.raises(limits.HTTPException):
+        limit.check("a")
+    limit.check("b")  # another address
+    clock[0] = 60.0
+    limit.check("a")
 
 
 # --- real database ------------------------------------------------------------
 
 
 @pytest.mark.db
-def test_chat_saves_both_rows(client, db_session, two_customers):
-    customer_id = two_customers[0]
-    response = client.post("/chat", json={"customer_id": customer_id, "text": "  hello  "})
-
-    assert response.status_code == 201
-    body = response.json()
-    assert body["reply"] == FIXED_REPLY
-
-    conversation_id = uuid.UUID(body["conversation_id"])
-    conversation = db_session.get(Conversation, conversation_id)
-    assert conversation is not None
-    assert conversation.customer_id == customer_id
-
-    rows = db_session.scalars(
-        select(Message).where(Message.conversation_id == conversation_id).order_by(Message.id)
-    ).all()
-    assert [(m.role, m.text) for m in rows] == [
-        ("customer", "hello"),  # whitespace trimmed
-        ("assistant", FIXED_REPLY),
-    ]
-    assert rows[0].id == body["message_id"]
+def test_unknown_customer_or_session_is_404(client, customers):
+    assert client.post("/sessions", json={"customer_id": 2_147_483_647}).status_code == 404
+    assert client.post("/chat", json={**IDS, "text": "hello"}).status_code == 404
+    assert client.get(f"/sessions/{uuid.uuid4()}").status_code == 404
 
 
 @pytest.mark.db
-def test_second_message_joins_the_same_conversation(client, db_session, two_customers):
-    customer_id = two_customers[0]
-    first = client.post("/chat", json={"customer_id": customer_id, "text": "one"}).json()
-    second = client.post(
-        "/chat",
-        json={
-            "customer_id": customer_id,
-            "conversation_id": first["conversation_id"],
-            "text": "two",
-        },
-    )
-
-    assert second.status_code == 201
-    assert second.json()["conversation_id"] == first["conversation_id"]
-    rows = db_session.scalars(
-        select(Message).where(Message.conversation_id == uuid.UUID(first["conversation_id"]))
-    ).all()
-    assert len(rows) == 4
+def test_every_visitor_gets_a_private_copy(start, understand):
+    understand("fee_refund")
+    first, second = start("small_fee"), start("small_fee")
+    assert first.id != second.id
+    first.say("refund my fee")
+    first.press("yes")
+    assert first.fees[0].refunded_on is not None
+    assert second.fees[0].refunded_on is None
+    second.say("refund my fee")
+    assert second.prompt["kind"] == "confirm"
 
 
 @pytest.mark.db
-def test_unknown_customer_is_404(client):
-    response = client.post("/chat", json={"customer_id": 2_000_000_000, "text": "hello"})
-    assert response.status_code == 404
-
-
-@pytest.mark.db
-def test_unknown_conversation_is_404(client, two_customers):
-    response = client.post(
-        "/chat",
-        json={
-            "customer_id": two_customers[0],
-            "conversation_id": str(uuid.uuid4()),
-            "text": "hello",
-        },
-    )
-    assert response.status_code == 404
-
-
-@pytest.mark.db
-def test_another_customers_conversation_is_404_and_saves_nothing(client, db_session, two_customers):
-    owner, intruder = two_customers
-    conversation_id = client.post("/chat", json={"customer_id": owner, "text": "mine"}).json()[
-        "conversation_id"
-    ]
-
-    response = client.post(
-        "/chat",
-        json={"customer_id": intruder, "conversation_id": conversation_id, "text": "sneaky"},
-    )
-
-    assert response.status_code == 404
-    rows = db_session.scalars(
-        select(Message).where(Message.conversation_id == uuid.UUID(conversation_id))
-    ).all()
-    assert len(rows) == 2
-
-
-@pytest.mark.db
-def test_sending_the_same_message_again_saves_it_once(client, db_session, two_customers):
-    body = {"customer_id": two_customers[0], "text": "hello", "client_id": str(uuid.uuid4())}
-    first, again = (client.post("/chat", json=body) for _ in range(2))
+def test_sending_the_same_message_again_saves_it_once(start, understand):
+    understand("other")
+    chat, body = start("small_fee"), {"client_id": str(uuid.uuid4()), "text": "hello"}
+    first, again = chat.post(**body), chat.post(**body)
     assert again.json() == first.json()
-    conversation_id = uuid.UUID(first.json()["conversation_id"])
-    rows = db_session.scalars(select(Message).where(Message.conversation_id == conversation_id))
-    assert len(rows.all()) == 2
+    assert len(again.json()["messages"]) == 2
+    assert len(chat.requests) == 1
+
+
+@pytest.mark.db
+def test_the_answer_with_the_code_can_be_fetched_again(start, understand):
+    understand("card_replacement")
+    chat, body = start("small_fee"), {"client_id": str(uuid.uuid4()), "text": "I lost my card"}
+    code = chat.post(**body).json()["prompt"]["demo_sms"]
+    assert chat.post(**body).json()["prompt"]["demo_sms"] == code
+    assert chat.client.get(f"/sessions/{chat.id}").json()["prompt"]["demo_sms"] == code
+
+
+@pytest.mark.db
+def test_without_the_intent_model_the_types_are_offered(start, monkeypatch):
+    chat = start("small_fee")
+    monkeypatch.setattr(intent_model, "_model", None)
+    chat.say("Please refund the fee")
+    assert chat.prompt["kind"] == "intent"
+    chat.press("intent", "fee_refund")
+    assert chat.prompt["kind"] == "confirm"
+    assert chat.audit[0].model_versions["intent"] is None
+
+
+@pytest.mark.db
+def test_buttons_are_checked_again_by_the_server(start, understand):
+    understand("fee_refund")
+    chat, other = start("two_fees"), start("two_fees")
+    chat.say("refund my fee")
+    before = chat.steps
+    for button in (
+        {"action": "fee", "value": str(other.fees[0].id)},  # somebody else's fee
+        {"action": "fee", "value": "abc"},
+        YES,  # nothing to confirm yet
+        {"action": "code", "value": "123456"},
+        {"action": "intent", "value": "limit_increase"},
+        {"action": "person", "value": "1"},
+    ):
+        assert chat.post(button=button).status_code == 409, button
+    assert chat.steps == before
+    assert other.fees[0].refunded_on is None
+
+
+@pytest.mark.db
+def test_a_failure_saves_nothing_but_an_audit_row(start, understand, monkeypatch):
+    understand("fee_refund")
+    chat = start("small_fee")
+    chat.say("refund my fee")
+    messages = len(chat.view["messages"])
+
+    real = service.say
+
+    def broken(db, session, role, text, client_id=None):
+        if role == "assistant":  # by now the fee is marked as refunded
+            raise RuntimeError("secret detail")
+        real(db, session, role, text, client_id)
+
+    monkeypatch.setattr(service, "say", broken)
+    response = chat.post(button=YES)
+    monkeypatch.setattr(service, "say", real)
+
+    assert response.status_code == 500 and "secret" not in response.text
+    assert chat.fees[0].refunded_on is None
+    assert len(chat.client.get(f"/sessions/{chat.id}").json()["messages"]) == messages
+    last = chat.audit[-1]
+    assert (last.outcome, last.input) == ("failed", {"error": "RuntimeError"})
+    chat.press("yes")  # and it still works afterwards
+    assert chat.fees[0].refunded_on is not None
+
+
+@pytest.mark.db
+def test_limits_for_a_public_site(client, customers, monkeypatch):
+    body = {"customer_id": customers["small_fee"]}
+    monkeypatch.setattr(limits.sessions, "count", 10)
+    codes = [client.post("/sessions", json=body).status_code for _ in range(11)]
+    assert codes == [201] * 10 + [429]
+    other = {"cf-connecting-ip": "192.0.2.1"}
+    assert client.post("/sessions", json=body, headers=other).status_code == 201
+
+    monkeypatch.setattr(limits.messages, "count", 30)
+    codes = [client.post("/chat", json={**IDS, "text": "x"}).status_code for _ in range(31)]
+    assert codes == [404] * 30 + [429]
+
+    monkeypatch.setattr(limits, "SESSIONS_A_DAY", 1)
+    other = {"cf-connecting-ip": "192.0.2.2"}
+    assert client.post("/sessions", json=body, headers=other).status_code == 429
+
+
+@pytest.mark.db
+def test_health_and_old_customers(client, db_session, customers):
+    from app.models import Customer
+
+    old = Customer(label="Placeholder customer 1", is_placeholder=True)
+    db_session.add(old)
+    db_session.commit()
+    listed = client.get("/customers").json()
+    assert len(listed) == 8 and old.id not in [row["id"] for row in listed]
+    assert client.post("/sessions", json={"customer_id": old.id}).status_code == 404
+    db_session.delete(old)
+    db_session.commit()
+    assert client.get("/health").json()["db"] == "ok"

@@ -37,7 +37,7 @@ source .venv/Scripts/activate
 pip install -r requirements.txt -r requirements-dev.txt
 cp .env.example .env        # then put your own Postgres URL in .env
 alembic upgrade head
-python scripts/seed_placeholder_customers.py
+python scripts/seed_demo_customers.py
 python -m uvicorn app.main:app --port 8000
 ```
 

@@ -11,5 +11,7 @@ router = APIRouter()
 
 @router.get("/customers", response_model=list[CustomerResponse])
 def list_customers(db: Session = Depends(get_db)) -> list[Customer]:  # noqa: B008
-    """The demo customers, for the picker on the chat page."""
-    return list(db.scalars(select(Customer).order_by(Customer.id)))
+    """The invented demo customers, for the picker. Old placeholder customers are left out."""
+    return list(
+        db.scalars(select(Customer).where(Customer.profile.is_not(None)).order_by(Customer.id))
+    )

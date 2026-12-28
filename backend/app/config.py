@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     frontend_origins: str = "http://localhost:3000"
     load_models: str = "intent,risk"  # leave a name out to start without that model
     risk_model_version: int = 2
+    # The reviewer page needs both. If one is missing, the page is off and the rest works.
+    reviewer_password: str = ""
+    session_secret: str = ""
 
     @property
     def sqlalchemy_url(self) -> str | None:
