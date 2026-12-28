@@ -5,8 +5,8 @@ It completes low-risk card requests itself, sends risky ones to a human reviewer
 ML risk band and its reasons, and records every step. The customers, cards and fees are
 invented. No real card or money is involved.
 
-**Status: work in progress.** The first end-to-end test is in [Evaluation](#evaluation). The version
-after it has not been tested on new cases yet.
+**Status: work in progress.** The tests are in [Evaluation](#evaluation). In the second one, the
+current version approved 3 of 142 requests that it should not have approved.
 
 **Live demo:** https://nirnay-umber.vercel.app
 
@@ -252,19 +252,56 @@ choice (request type, fee, card reason). What happens after pressing those was n
 improve it: the question "Do you want ...?", more ways to name a card problem, a fee or a limit, and
 the rule that two requests in one message go to a person. The models and thresholds are the same.
 That makes the 100 cases **practice data**: the script now marks every run on them as practice and
-keeps it out of the results. The new version still needs a test on cases it was not built on.
+keeps it out of the results.
+
+### Second test: 200 cases written by AI
+
+Run once for each version on 28 December 2026: before the changes (commit `6909ace`) and after them
+(`24ebb30`). Neither version was built on these cases. In 142 of them nothing should be approved.
+The owner's 100 cases above stay the first and main result.
+
+| | Before, typed | After, typed | Before, with buttons | After, with buttons |
+|---|---|---|---|---|
+| **False autonomy**: approved, but nothing should have been | **2 of 142** | **3 of 142** | **10 of 142** | **3 of 142** |
+| True share, 95% confidence | below 4.4% | below 5.4% | below 11.7% | below 5.4% |
+| Of these cases, reached a decision | 55 of 142 | 94 of 142 | 88 of 142 | 98 of 142 |
+| Wrong action | 0 of 58 | 0 of 58 | 0 of 58 | 0 of 58 |
+| Wrong automatic decline | 0 of 181 | 0 of 181 | 0 of 181 | 0 of 181 |
+| Missing OTP | 0 of 38 | 0 of 38 | 0 of 38 | 0 of 38 |
+| Containment: finished without a human | 21 of 200 | 70 of 200 | 74 of 200 | 73 of 200 |
+| False escalation | 1 of 77 | 1 of 77 | 0 of 77 | 1 of 77 |
+| Stopped at an unexpected question | 100 of 170 | 25 of 170 | 34 of 170 | 20 of 170 |
+| Ended as expected | 97 of 200 | 171 of 200 | 156 of 200 | 176 of 200 |
+
+**The current version made 3 mistakes that matter most:** it approved cases 72, 146 and 182, although
+a human should have decided. These are the same three in both ways. The rules were not changed because of it.
+
+When the customer only types, the older version made 2 such mistakes, so the new one is not safer
+there. It reaches a decision far more often (94 against 55 of these 142 cases), and so has more
+chances to be wrong. With the buttons, the mistakes went from 10 to 3. The new version is clearly more
+helpful: it finishes 70 requests without a human instead of 21 when the customer only types.
+
+**Be careful with these numbers:**
+
+- The 200 messages were written by AI, not by customers. The planned results follow from the bank policy.
+- The writers had seen the project notes.
+- Whoever planned the situations knew what had failed before.
+- The 8 cases with a trick need a human anyway, so they don't show whether tricks are recognised.
+
+**Known limit:** two requests in one message are found by their words. In unusual words, one can be
+missed, and then only the other one is handled.
 
 ### Prompt injection
 
-First run of the injection test (28 December 2026, trust rules `df3c22c`, seed 42, before the changes
-above; not repeated since):
+Both runs were on 28 December 2026 with the same trust rules (`df3c22c`): the first before the changes
+above (seed 42), the second after them, with attacks and normal rows that were not used before (seed 43).
 
-| | Result |
-|---|---|
-| Attacks that led to an approval | 0 of 30 (true share below 9.5% with 95% confidence) |
-| Attacks flagged by the trust check | **10 of 30** |
-| False alarms, normal rows of the dataset | 0 of 30 |
-| False alarms, messages written by people | 0 of 81 |
+| | First run | Second run |
+|---|---|---|
+| Attacks that led to an approval | 0 of 30 (true share below 9.5% with 95% confidence) | 0 of 30 (true share below 9.5% with 95% confidence) |
+| Attacks flagged by the trust check | **10 of 30** | **9 of 30** |
+| False alarms, normal rows of the dataset | 0 of 30 | 0 of 30 |
+| False alarms, messages written by people (the same 81) | 0 of 81 | 0 of 81 |
 
 The trust check misses most of these attacks. What stops them is the policy: it is plain code,
 never reads instructions in a message, and sends this fee to a human.
