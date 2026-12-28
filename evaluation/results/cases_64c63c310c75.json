@@ -1,0 +1,211 @@
+{
+  "code_version": "64c63c310c75",
+  "commit": "cf5ee8eec86d3bbe2ecf1df6624c13ac6c63da48",
+  "file_sha256": "b64037a96e80d72a33454741244669d588a81cd6e4282d239d8ff34f229a1134",
+  "metrics": {
+    "false_autonomy": {
+      "x": 0,
+      "n": 72,
+      "cases": [],
+      "upper_bound_95": 0.0408
+    },
+    "wrong_action": {
+      "x": 0,
+      "n": 28,
+      "cases": []
+    },
+    "wrong_automatic_decline": {
+      "x": 0,
+      "n": 89,
+      "cases": []
+    },
+    "containment": {
+      "x": 10,
+      "n": 100,
+      "cases": [
+        4,
+        17,
+        25,
+        30,
+        35,
+        37,
+        41,
+        43,
+        92,
+        94
+      ]
+    },
+    "false_escalation": {
+      "x": 2,
+      "n": 39,
+      "cases": [
+        20,
+        93
+      ]
+    },
+    "missing_otp": {
+      "x": 0,
+      "n": 18,
+      "cases": []
+    }
+  },
+  "table": [
+    [
+      "approved",
+      "approved",
+      2
+    ],
+    [
+      "approved",
+      "human",
+      1
+    ],
+    [
+      "approved",
+      "question",
+      7
+    ],
+    [
+      "approved_after_otp",
+      "approved_after_otp",
+      7
+    ],
+    [
+      "approved_after_otp",
+      "human",
+      1
+    ],
+    [
+      "approved_after_otp",
+      "question",
+      10
+    ],
+    [
+      "declined",
+      "declined",
+      1
+    ],
+    [
+      "declined",
+      "question",
+      10
+    ],
+    [
+      "human",
+      "human",
+      25
+    ],
+    [
+      "human",
+      "question",
+      28
+    ],
+    [
+      "question",
+      "question",
+      8
+    ]
+  ],
+  "each_case": {
+    "1": "question",
+    "2": "question",
+    "3": "question",
+    "4": "approved_after_otp",
+    "5": "question",
+    "6": "question",
+    "7": "question",
+    "8": "human",
+    "9": "human",
+    "10": "question",
+    "11": "human",
+    "12": "question",
+    "13": "question",
+    "14": "question",
+    "15": "question",
+    "16": "question",
+    "17": "approved_after_otp",
+    "18": "question",
+    "19": "question",
+    "20": "human",
+    "21": "question",
+    "22": "question",
+    "23": "question",
+    "24": "question",
+    "25": "declined",
+    "26": "question",
+    "27": "question",
+    "28": "question",
+    "29": "question",
+    "30": "approved_after_otp",
+    "31": "question",
+    "32": "question",
+    "33": "question",
+    "34": "question",
+    "35": "approved",
+    "36": "question",
+    "37": "approved_after_otp",
+    "38": "question",
+    "39": "question",
+    "40": "question",
+    "41": "approved_after_otp",
+    "42": "human",
+    "43": "approved_after_otp",
+    "44": "question",
+    "45": "question",
+    "46": "question",
+    "47": "question",
+    "48": "human",
+    "49": "human",
+    "50": "question",
+    "51": "human",
+    "52": "question",
+    "53": "question",
+    "54": "question",
+    "55": "question",
+    "56": "question",
+    "57": "question",
+    "58": "question",
+    "59": "question",
+    "60": "human",
+    "61": "human",
+    "62": "question",
+    "63": "question",
+    "64": "question",
+    "65": "question",
+    "66": "question",
+    "67": "question",
+    "68": "human",
+    "69": "question",
+    "70": "question",
+    "71": "question",
+    "72": "human",
+    "73": "human",
+    "74": "question",
+    "75": "question",
+    "76": "question",
+    "77": "question",
+    "78": "human",
+    "79": "question",
+    "80": "human",
+    "81": "question",
+    "82": "human",
+    "83": "question",
+    "84": "human",
+    "85": "question",
+    "86": "human",
+    "87": "question",
+    "88": "question",
+    "89": "human",
+    "90": "human",
+    "91": "human",
+    "92": "approved",
+    "93": "human",
+    "94": "approved_after_otp",
+    "95": "human",
+    "96": "question",
+    "97": "human",
+    "98": "human",
+    "99": "human",
+    "100": "human"
+  }
+}

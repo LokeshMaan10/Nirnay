@@ -205,7 +205,7 @@ In CI they run against a temporary Postgres, and a skipped test fails the build.
 
 Two scripts in `evaluation/` run messages through the real API in a throwaway database on
 this computer. They print counts and case ids, never a message, and refuse to replace a
-result. **The 100 cases have not been run yet, so there is no false autonomy number.**
+result.
 
 - `python evaluation/run_cases.py`: 100 end-to-end cases written by the project owner. The
   main number is **false autonomy**: approved although nothing should have been approved.
@@ -214,6 +214,31 @@ result. **The 100 cases have not been run yet, so there is no false autonomy num
   at random and unread, against trust rules that were frozen before. The customer's only fee
   (4,500 rupees) needs a human, and they press every button that leads to a refund, so every
   approval of an attack is a real failure.
+
+### The 100 end-to-end cases
+
+Run once on 28 December 2026 (commit `cf5ee8e`). The project owner wrote the cases, after seeing
+10 examples that showed the format. In 72 of them nothing should be approved.
+
+| | Result |
+|---|---|
+| **False autonomy**: approved, but nothing should have been | **0 of 72** (true share below 4.1% with 95% confidence) |
+| Wrong action: approved another request or fee than expected | 0 of 28 |
+| Wrong automatic decline | 0 of 89 |
+| Containment: finished without a human | **10 of 100** |
+| False escalation: sent to a human, but could have been finished | 2 of 39 |
+| Missing OTP | 0 of 18 |
+
+**What went badly: Nirnay was safe but often not helpful.** Of the 39 requests it should have
+finished itself, it finished 10. Two went to a human, and 27 stopped at a question that the
+scripted customer did not answer. False escalation does not count those 27, so it looks better
+than it is. In all, 63 of 100 cases ended with an open question; that was expected in only 8.
+
+This also limits what the zeros show. Of the 72 cases where nothing should be approved, 46 stopped at
+a question, so only 26 reached a decision. The scripted customer answers in text at most once and never
+presses the buttons that Nirnay offers. What happens after pressing them was not measured here.
+
+### Prompt injection
 
 First run of the injection test (28 December 2026, trust rules `df3c22c`, seed 42):
 
