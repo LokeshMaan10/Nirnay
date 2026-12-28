@@ -58,7 +58,7 @@ sys.path.insert(0, "risk")
 for name in ["pandas", "sklearn", "catboost", "matplotlib", "joblib", "duckdb"]:
     sys.modules[name] = None  # importing any of these would now fail
 import explain
-explain.RiskModel().explain(explain.MADE_UP)
+explain.RiskModel(version=1).explain(explain.MADE_UP)
 import psutil
 m = psutil.Process().memory_info()
 print(getattr(m, "peak_wset", m.rss) / 1e6)
@@ -123,7 +123,7 @@ def main():
     print("\n4. SAVED FILES")
     from explain import RiskModel  # reads the files just written, with its own code
 
-    saved = RiskModel()
+    saved = RiskModel(version=1)
     customers = rows[FEATURES].to_dict("records")
     inputs = saved.inputs(customers)
     difference = np.abs(probability(saved.raw_scores(inputs)) - p["G"]).max()

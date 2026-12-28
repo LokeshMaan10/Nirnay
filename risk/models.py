@@ -43,14 +43,15 @@ class Prepare(BaseEstimator, TransformerMixin):
         return linear.design(numbers, categories, self.rules_)[0]
 
 
-def fit_l(rows, features, setting):
+def fit_l(rows, features, setting, weight=None):
     model = Pipeline([
         ("prepare", Prepare(features)),
         ("scale", StandardScaler()),
-        # No class weights in any model: they would push every probability up.
+        # No class weights in any model: they would push every probability up. (The row weights
+        # of version 2 are different: they leave the overall default rate as it is.)
         ("regression", LogisticRegression(C=setting["C"], max_iter=3000)),
     ])
-    return model.fit(rows, rows["TARGET"])
+    return model.fit(rows, rows["TARGET"], regression__sample_weight=weight)
 
 
 def raw_l(model, rows, features):
@@ -66,12 +67,13 @@ def matrix_g(rows, features, levels):
     return np.column_stack([numbers, *codes]), names + texts, texts
 
 
-def fit_g(rows, features, setting, threads=4, check=None):
-    """With check rows, stop early on them. Without, train setting['trees'] trees."""
+def fit_g(rows, features, setting, threads=4, check=None, weight=None):
+    """With check rows, stop early on them. Without, train setting['trees'] trees.
+    weight: how much each row counts (version 2 only)."""
     texts = [f for f in features if rows[f].dtype.kind != "f"]
     levels = {t: sorted(rows[t].dropna().unique()) for t in texts}
     matrix, names, texts = matrix_g(rows, features, levels)
-    data = lgb.Dataset(matrix, rows["TARGET"], feature_name=names, categorical_feature=texts)
+    data = lgb.Dataset(matrix, rows["TARGET"], weight=weight, feature_name=names, categorical_feature=texts)
     params = {
         "objective": "binary", "metric": "binary_logloss", "seed": SEED, "verbose": -1,
         "deterministic": True, "force_row_wise": True, "num_threads": threads, "bagging_freq": 1,

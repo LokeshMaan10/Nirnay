@@ -68,7 +68,7 @@ def main():
         print(f"   {file}: {hashlib.sha256((MODELS / file).read_bytes()).hexdigest()[:16]}")
 
     # G is scored from the saved files, exactly as the app will do it.
-    saved = RiskModel()
+    saved = RiskModel(version=1)
     p = {"Baseline": np.full(len(rows), load_rows("train")["TARGET"].mean())}
     p.update(predict_all(joblib.load(OFFLINE / "live.joblib"), rows))
     p["G"] = probability(saved.raw_scores(saved.inputs(rows[FEATURES].to_dict("records"))))
