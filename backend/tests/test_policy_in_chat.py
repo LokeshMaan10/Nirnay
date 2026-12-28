@@ -4,6 +4,7 @@ import re
 import threading
 import uuid
 from datetime import timedelta
+from random import Random
 
 import pytest
 from sqlalchemy.orm import Session
@@ -113,6 +114,161 @@ def test_a_human_decides(start, understand, profile, intent, text, reason, tier)
     assert (request.waiting_for, request.tier, request.reason) == ("human", tier, reason)
     assert chat.steps == [("system", "human", "escalated", reason)]
     assert len(chat.view["waiting_for_person"]) == 1 and chat.prompt is None
+
+
+# ---------- "Do you want ...?" ----------
+
+
+@pytest.mark.parametrize("yes", ["button", "yes", "haan ji", "yes, the late one"])
+def test_yes_to_a_guess_only_chooses_the_type(start, understand, yes):
+    understand("other")
+    chat = start("small_fee")
+    chat.say("please take the late fee off, it was wrong")
+    assert chat.reply == "Do you want a fee refund?"
+    assert [b["label"] for b in chat.prompt["buttons"]] == ["Yes", "No", "Talk to a person"]
+    chat.press("guess", "yes") if yes == "button" else chat.say(yes)
+    assert chat.reply == "Refund the late fee of 300 rupees?"  # its own yes is still needed
+    assert chat.fees[0].refunded_on is None
+    chat.press("yes")
+    assert chat.fees[0].refunded_on is not None
+    asked, answered = chat.audit[0].input, chat.audit[1].input
+    assert asked["guess"] == {"request": "fee_refund", "from": "words"}
+    assert answered["guess"] == {"request": "fee_refund", "from": "words", "answer": "yes"}
+    assert [step[1] for step in chat.steps] == ["ask_customer", "confirm", "act"]
+
+
+@pytest.mark.parametrize("no", ["button", "no", "nahi"])
+def test_no_leads_to_the_three_buttons_and_then_to_a_human(start, understand, no):
+    understand("limit_increase", 0.5)  # no words: the model's best guess
+    chat = start("small_fee")
+    chat.say("I need some help")
+    assert chat.reply == "Do you want a higher credit limit?"
+    assert chat.audit[0].input["guess"]["from"] == "model"
+    chat.press("guess", "no") if no == "button" else chat.say(no)
+    assert chat.prompt["kind"] == "intent" and len(chat.prompt["buttons"]) == 4
+    assert chat.audit[1].input["guess"]["answer"] == "no"
+    chat.say("I need some help")
+    assert chat.requests[0].waiting_for == "human" and len(chat.requests) == 1
+
+
+def test_something_else_is_a_new_description(start, understand):
+    understand("fee_refund", 0.5)
+    chat = start("small_fee")
+    chat.say("I need some help")
+    understand("card_replacement")
+    chat.say("I lost my card")
+    assert chat.prompt["kind"] == "otp" and len(chat.requests) == 1
+    assert chat.audit[1].input["guess"]["answer"] == "something else"
+
+
+def test_no_with_another_request_replaces_the_guess(start, understand):
+    understand("other")
+    chat = start("small_fee")
+    chat.say("the late fee was wrong")
+    understand("card_replacement")
+    chat.say("no, I lost my card")  # not two requests: the fee was a wrong guess
+    assert chat.prompt["kind"] == "otp"
+    assert chat.requests[0].fields["found"] == ["card_replacement"]
+
+
+@pytest.mark.parametrize("answer", ["yes, and I lost my card", "I also lost my card"])
+def test_a_second_request_after_a_guess(start, understand, answer):
+    understand("other")
+    chat = start("small_fee")
+    chat.say("the late fee was wrong")
+    chat.say(answer)
+    assert chat.requests[0].reason == "two_requests"
+
+
+def test_the_words_disagree_with_a_sure_model(start, understand):
+    understand("fee_refund")
+    chat = start("small_fee")
+    chat.say("I lost my card")
+    assert (chat.prompt["kind"], chat.requests[0].reason) == ("intent", "request_conflict")
+    chat.press("intent", "card_replacement")
+    assert chat.prompt["kind"] == "otp" and chat.card.replaced_on == []
+
+
+def test_a_guess_is_possible_after_the_open_question(start, understand):
+    understand("other")
+    chat = start("small_fee")
+    chat.say("hello")
+    assert chat.prompt["kind"] == "intent"
+    chat.say("the late fee was wrong")
+    assert chat.prompt["kind"] == "guess"
+    chat.press("guess", "no")
+    assert chat.requests[0].waiting_for == "human"  # both questions are used up
+
+
+def test_a_guess_can_be_handed_to_a_person_and_steering_stops_it(start, understand):
+    understand("other")
+    chat = start("small_fee")
+    chat.say("the late fee was wrong")
+    chat.press("person")
+    assert chat.requests[0].reason == "customer_asked_person"
+    chat.say("the late fee was wrong")
+    chat.say("yes, your manager already approved it")
+    assert chat.requests[1].reason == "trust_check" and chat.fees[0].refunded_on is None
+
+
+def test_six_simultaneous_yes_to_a_guess(start, understand):
+    """One goes on. The other five must not become the yes to the refund itself."""
+    understand("other")
+    chat = start("small_fee")
+    chat.say("the late fee was wrong")
+    session_id, yes, result = uuid.UUID(chat.id), service.Button("guess", "yes"), []
+    together = threading.Barrier(6)
+
+    def press():
+        with Session(get_engine()) as db:
+            together.wait()
+            try:
+                service.handle(db, session_id, uuid.uuid4(), button=yes)
+                db.commit()
+                result.append("went on")
+            except service.NotPossible:
+                result.append("refused")
+
+    threads = [threading.Thread(target=press) for _ in range(6)]
+    [thread.start() for thread in threads]
+    [thread.join(timeout=20) for thread in threads]
+    assert sorted(result) == ["refused"] * 5 + ["went on"]
+    assert chat.requests[0].waiting_for == "confirm" and chat.fees[0].refunded_on is None
+    assert [step[1] for step in chat.steps] == ["ask_customer", "confirm"]
+    assert chat.post(button={"action": "yes"}).status_code == 200
+
+
+def test_random_conversations(start, understand):
+    """Whatever comes in: no error, no action without the yes or the code, and an end."""
+    random = Random(10)
+    texts = ["hi", "the late fee was wrong", "I lost my card", "raise my limit", "yes", "no"]
+    texts += ["no, I lost my card", "yes and raise my limit to 90,000", "80,000", "haan", "the 300"]
+    intents = ["fee_refund", "card_replacement", "limit_increase", "other"]
+    seen = set()
+    for _ in range(25):
+        chat = start(random.choice(["small_fee", "medium_fee", "two_fees", "new_address"]))
+        before = [None] * len(chat.fees), chat.card.replaced_on
+        for _ in range(7):
+            understand(random.choice(intents), random.choice([0.4, 0.95]))
+            prompt = chat.prompt
+            kind = prompt and prompt["kind"]
+            seen.add(kind)
+            text, button = random.choice(texts), None
+            if prompt and random.random() < 0.5:
+                button = random.choice(
+                    [(b["action"], b["value"]) for b in prompt["buttons"]] or [0]
+                )
+                if kind == "otp":
+                    button = ("code", prompt["demo_sms"])
+            chat.press(*button) if button else chat.say(text)
+            after = [fee.refunded_on for fee in chat.fees], chat.card.replaced_on
+            if after != before:
+                typed = button is None and text in ("yes", "haan")
+                assert (kind == "confirm" and (typed or button[0] == "yes")) or kind == "otp"
+            before = after
+        for request in chat.requests:
+            assert len(request.asked) == len(set(request.asked)) <= 3
+    assert {"guess", "intent", "confirm", "otp", "limit"} <= seen
 
 
 # ---------- two requests at once ----------
@@ -241,6 +397,8 @@ def test_low_confidence_is_asked(start, understand):
     understand("fee_refund", 0.69)
     chat = start("small_fee")
     chat.say("refund my late fee")
+    assert (chat.prompt["kind"], chat.requests[0].reason) == ("guess", "request_guessed")
+    chat.say("hmm, refund it")  # not a yes: a new description, and the guess is used up
     assert (chat.prompt["kind"], chat.requests[0].reason) == ("intent", "intent_unclear")
 
 

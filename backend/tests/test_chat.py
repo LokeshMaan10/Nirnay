@@ -119,7 +119,7 @@ def test_the_answer_with_the_code_can_be_fetched_again(start, understand):
 def test_without_the_intent_model_the_types_are_offered(start, monkeypatch):
     chat = start("small_fee")
     monkeypatch.setattr(intent_model, "_model", None)
-    chat.say("Please refund the fee")
+    chat.say("Please help me with this")
     assert chat.prompt["kind"] == "intent"
     chat.press("intent", "fee_refund")
     assert chat.prompt["kind"] == "confirm"

@@ -36,7 +36,7 @@ class SessionRequest(BaseModel):
 
 
 class ButtonPress(BaseModel):
-    action: Literal["intent", "fee", "card_reason", "yes", "no", "code", "person"]
+    action: Literal["guess", "intent", "fee", "card_reason", "yes", "no", "code", "person"]
     value: ShortText = ""
 
 
@@ -79,7 +79,7 @@ class ButtonView(BaseModel):
 
 
 class PromptView(BaseModel):
-    kind: str  # intent, fee, card_reason, limit, confirm, otp or declined
+    kind: str  # guess, intent, fee, card_reason, limit, confirm, otp or declined
     buttons: list[ButtonView]
     demo_sms: str | None = None  # the mock one-time code: this demo sends no real SMS
 

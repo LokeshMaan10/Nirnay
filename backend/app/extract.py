@@ -235,10 +235,18 @@ def _find_limit_in(text: str, current: int, answering: bool) -> int | None:
 # ---------- yes and no ----------
 
 YES = (
-    r"(yes|yep|yeah|yup|ok|okay|sure|haan?|ji|confirm|correct|go ahead|do it"
-    r"|please|thanks|thank you)"
+    r"(yes|yep|yeah|yup|ok|okay|sure|haan?|ji|bilkul|theek hai|kar do|confirm|correct"
+    r"|go ahead|do it|please|thanks|thank you)"
 )
-NO = r"(no|nope|nahi|cancel|stop|don't|do not|no thanks|please|it|thanks|thank you)"
+NO = (
+    r"(no|nope|nahin?|ji|mat karo|rehne do|cancel|stop|don't|do not|no thanks|please|it"
+    r"|thanks|thank you)"
+)
+
+
+def starts_with_yes(text: str) -> bool:
+    """ "Yes, the late fee". Only good enough for "Do you want ...?", never to confirm an action."""
+    return re.match(r"\W*(ji\W+)?(yes|yep|yeah|yup|haan?|bilkul)\b", text, re.I) is not None
 
 
 def starts_with_no(text: str) -> bool:
@@ -257,5 +265,5 @@ def is_yes(text: str) -> bool:
 def is_no(text: str) -> bool:
     words = text.strip().lower().replace("\u2019", "'")
     return bool(re.fullmatch(rf"{NO}(\W+{NO})*\W*", words)) and not re.fullmatch(
-        r"((please|it|thanks|thank you)\W*)+", words
+        r"((ji|please|it|thanks|thank you)\W*)+", words
     )

@@ -201,9 +201,15 @@ export default function Chat() {
             <button
               key={b.action + b.value}
               type="button"
-              className={["no", "person"].includes(b.action) ? "quiet" : undefined}
+              className={
+                b.value === "no" || ["no", "person"].includes(b.action) ? "quiet" : undefined
+              }
               disabled={busy}
-              onClick={() => void send({ button: { action: b.action, value: b.value } })}
+              onClick={(e) => {
+                // The second half of a double-click must not answer the next question.
+                if (e.detail > 1) return;
+                void send({ button: { action: b.action, value: b.value } });
+              }}
             >
               {b.label}
             </button>

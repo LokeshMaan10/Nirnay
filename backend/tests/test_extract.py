@@ -142,7 +142,14 @@ def test_a_number_alone_answers_the_question():
 
 
 def test_yes_and_no_must_be_the_whole_message():
-    assert all(map(is_yes, ["yes", "Yes please!", "ok, go ahead", "haan"]))
-    assert all(map(is_no, ["no", "No thanks", "cancel it", "don't"]))
-    for text in ("yes, but the other fee", "please", "no problem at all, yes", "thanks", "it"):
+    assert all(map(is_yes, ["yes", "Yes please!", "ok, go ahead", "haan", "haan ji", "theek hai"]))
+    assert all(map(is_no, ["no", "No thanks", "cancel it", "don't", "nahi", "ji nahi", "rehne do"]))
+    for text in (
+        "yes, but the other fee",
+        "please",
+        "no problem at all, yes",
+        "thanks",
+        "it",
+        "ji mat",
+    ):
         assert not is_yes(text) and not is_no(text), text

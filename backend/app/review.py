@@ -36,6 +36,8 @@ WHY = {
     "other_request": "The request is not about a fee, a new card or a limit.",
     "otp_expired": "The one-time code was too old.",
     "otp_failed": "The one-time code was wrong three times.",
+    "request_conflict": "The customer's words and the intent model did not agree.",
+    "request_guessed": "It is not certain what the customer wants.",
     "two_requests": "The customer asked for more than one thing.",
     "trust_check": "The trust check stopped it.",
 }

@@ -14,7 +14,7 @@ from app.engine.types import NO_SUCH_FEE, Account, Decision, Fee, Request, Risk
 
 INTENTS = ("fee_refund", "card_replacement", "limit_increase", "other")
 STATUSES = ("active", "frozen", "fraud_review")
-QUESTIONS = ("intent", "fee", "card_reason", "limit")
+QUESTIONS = ("guess", "intent", "fee", "card_reason", "limit")
 
 # The three things Nirnay can do, as they are called in a question.
 NAMES = {
@@ -29,6 +29,8 @@ WHAT = "Is this about a fee refund, a new card or a higher credit limit?"
 
 # Questions: reason -> what is asked for, and the text. Each thing is asked only once.
 ASK = {
+    "request_guessed": ("guess", "Do you want {request}?"),
+    "request_conflict": ("intent", f"I want to get this right. {WHAT}"),
     "intent_unclear": ("intent", f"I'm not sure what you need. {WHAT}"),
     "other_request": ("intent", f"I can help with three things. {WHAT}"),
     "fee_unclear": ("fee", "Which fee do you mean?"),
@@ -85,7 +87,12 @@ def decide(
         return _decision(tier, outcome, "human", reason, text, risk=shown_risk)
     if outcome == "needs_info":
         thing, question = ASK[reason]
-        return _decision(tier, outcome, "ask_customer", reason, question, asks_for=thing)
+        guess = _likely(request) if thing == "guess" else None
+        if guess:
+            question = question.format(request=NAMES[guess])
+        return _decision(
+            tier, outcome, "ask_customer", reason, question, asks_for=thing, guess=guess
+        )
     if tier == 1 and not request.otp_passed:
         text = f"To {action(request, account)}, please enter the code we sent you."
         return _decision(tier, None, "ask_otp", reason, text)
@@ -108,6 +115,13 @@ def done(request: Request, account: Account) -> str:
     if request.intent == "fee_refund":
         return f"Done. The {_fee_text(_find(request, account))} has been refunded."
     return "Done. A new card is on its way to the address on your account."
+
+
+def _likely(request: Request) -> str | None:
+    """The one request to ask about. The customer's words count more than an unsure model."""
+    if request.found:
+        return request.found[0]  # with two or more, a human has it already
+    return request.intent if request.intent != "other" else None
 
 
 def _several(found: tuple[str, ...]) -> str:
@@ -133,10 +147,12 @@ def _policy(request: Request, account: Account, today: date) -> tuple[int, str, 
         return 3, "escalated", "account_blocked"
     if len(request.found) >= policy.REQUESTS_FOR_HUMAN:
         return 2, "escalated", "two_requests"
-    if request.intent == "other":
-        return 3, "needs_info", "other_request"
-    if request.confidence < policy.INTENT_THRESHOLD:
-        return 3, "needs_info", "intent_unclear"
+    if request.intent == "other" or request.confidence < policy.INTENT_THRESHOLD:
+        if _likely(request) and "guess" not in request.asked:
+            return 3, "needs_info", "request_guessed"
+        return 3, "needs_info", "other_request" if request.intent == "other" else "intent_unclear"
+    if request.found and request.found[0] != request.intent:
+        return 3, "needs_info", "request_conflict"  # the model is sure, but the words disagree
     rules = {
         "fee_refund": _fee_refund,
         "card_replacement": _card_replacement,
@@ -193,9 +209,12 @@ def _decision(
     reason: str,
     message: str,
     asks_for: str | None = None,
+    guess: str | None = None,
     risk: Risk | None = None,
 ) -> Decision:
-    return Decision(tier, outcome, next_step, reason, message, policy.VERSION, asks_for, risk)
+    return Decision(
+        tier, outcome, next_step, reason, message, policy.VERSION, asks_for, guess, risk
+    )
 
 
 def _is_valid(request: Request, account: Account, today: date, trust_tier: int) -> bool:

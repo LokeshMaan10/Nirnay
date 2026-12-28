@@ -126,7 +126,7 @@ class Fee(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
-WAITING = "'intent', 'fee', 'card_reason', 'limit', 'confirm', 'otp'"
+WAITING = "'guess', 'intent', 'fee', 'card_reason', 'limit', 'confirm', 'otp'"
 
 
 class ServiceRequest(Base):

@@ -32,7 +32,7 @@ NO_SUCH_FEE = 0  # the customer described a fee that is not on the account; real
 class Request:
     intent: str  # fee_refund, card_replacement, limit_increase or other
     confidence: float
-    asked: tuple[str, ...] = ()  # what we asked already: intent, fee, card_reason, limit
+    asked: tuple[str, ...] = ()  # asked already: guess, intent, fee, card_reason, limit
     # Requests that the customer's words or choices name. They can stop an action, never start one.
     found: tuple[str, ...] = ()
     fee_id: int | None = None  # None: it is unclear which fee is meant
@@ -59,5 +59,6 @@ class Decision:
     reason: str  # a short code, saved in the audit log
     message: str  # a plain sentence for the customer
     policy_version: str
-    asks_for: str | None = None  # with ask_customer: intent, fee, card_reason or limit
+    asks_for: str | None = None  # with ask_customer: guess, intent, fee, card_reason or limit
+    guess: str | None = None  # with asks_for "guess": the request we ask about
     risk: Risk | None = None

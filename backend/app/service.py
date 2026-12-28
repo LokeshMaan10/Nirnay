@@ -45,7 +45,7 @@ class NotPossible(Exception):
 
 @dataclass(frozen=True)
 class Button:
-    action: str  # intent, fee, card_reason, yes, no, code or person
+    action: str  # guess, intent, fee, card_reason, yes, no, code or person
     value: str = ""
 
 
@@ -182,6 +182,9 @@ def handle(
         _cancel(db, session, waiting, "new_message", None)
         waiting = None
 
+    if waiting is not None and waiting.waiting_for == "guess":
+        _answer_guess(db, session, card, waiting, safe)
+        return
     if waiting is not None:
         _add_text(waiting, safe)
         if waiting.waiting_for == "intent":
@@ -192,6 +195,46 @@ def handle(
     request = _new_request(db, session, intent, confidence, {"texts": [], "found": []})
     _add_text(request, safe)
     _continue(db, session, card, request, {"text": safe})
+
+
+def _answer_guess(
+    db: Session, session: DemoSession, card: Card, request: ServiceRequest, text: str
+) -> None:
+    """A typed answer to "Do you want a fee refund?". It chooses a type and confirms nothing."""
+    if extract.is_yes(text) or extract.starts_with_yes(text):
+        _take_guess(request)
+        _add_text(request, text)  # "yes, the late one, and my card was stolen"
+    elif extract.is_no(text):
+        _drop_guess(request)
+    else:
+        # A new description. With "no" in front it replaces the guess, else it is added.
+        if extract.starts_with_no(text):
+            _drop_guess(request)
+        else:
+            _note_answer(request, "something else")
+        _add_text(request, text)
+        request.intent, request.confidence = _classify(text)
+    _continue(db, session, card, request, {"text": text})
+
+
+def _take_guess(request: ServiceRequest) -> None:
+    """The same as pressing the button of this type."""
+    guess = request.fields["guess"]["request"]
+    request.intent, request.confidence = guess, 1.0
+    _add_found(request, guess)
+    _note_answer(request, "yes")
+
+
+def _drop_guess(request: ServiceRequest) -> None:
+    guess = request.fields["guess"]["request"]
+    found = [name for name in request.fields["found"] if name != guess]
+    request.intent = "other"
+    request.fields = {**request.fields, "found": found}
+    _note_answer(request, "no")
+
+
+def _note_answer(request: ServiceRequest, answer: str) -> None:
+    request.fields = {**request.fields, "guess": {**request.fields["guess"], "answer": answer}}
 
 
 def _add_text(request: ServiceRequest, text: str) -> None:
@@ -255,6 +298,13 @@ def _press(
     elif button.action == "yes" and asked_for == "confirm":
         say(db, session, "customer", "Yes", client_id)
         _continue(db, session, card, waiting, {"button": "yes"}, confirmed=True)
+    elif button.action == asked_for == "guess":
+        # Its own action, so a second quick press can never become the yes to a refund.
+        if value not in ("yes", "no"):
+            raise NotPossible
+        say(db, session, "customer", value.capitalize(), client_id)
+        _take_guess(waiting) if value == "yes" else _drop_guess(waiting)
+        _continue(db, session, card, waiting, {"button": "guess", "value": value})
     elif button.action == asked_for:
         label = _button_label(read_account(db, card), button)
         say(db, session, "customer", label, client_id)
@@ -337,10 +387,18 @@ def _continue(
     )
     request.tier, request.outcome, request.reason = decision.tier, decision.outcome, decision.reason
 
-    if decision.next_step in ("confirm", "ask_otp") or decision.asks_for not in (None, "intent"):
+    if decision.next_step in ("confirm", "ask_otp") or decision.asks_for in (
+        "fee",
+        "card_reason",
+        "limit",
+    ):
         _add_found(request, request.intent)  # from now on this is what the customer asked for
 
     message = decision.message
+    if decision.guess:
+        source = "words" if request.fields["found"] else "model"
+        guess = {"request": decision.guess, "from": source}
+        request.fields = {**request.fields, "guess": guess}
     if decision.next_step == "ask_customer":
         request.waiting_for = decision.asks_for
         request.asked = [*request.asked, decision.asks_for]
@@ -364,7 +422,9 @@ def _continue(
 
 def _details(request: ServiceRequest, account: Account, today: date) -> dict:
     """What the customer wants, from a pressed button or else from their own words."""
-    fields = {k: request.fields[k] for k in ("texts", "found", "chosen") if k in request.fields}
+    fields = {
+        k: request.fields[k] for k in ("texts", "found", "guess", "chosen") if k in request.fields
+    }
     texts, chosen = fields["texts"], fields.get("chosen", {})
     wanted = {request.intent, *fields["found"]}  # with two requests, the reviewer needs both
     if "fee_refund" in wanted:
@@ -529,7 +589,13 @@ def can_ask_person(request: ServiceRequest | None) -> bool:
     if request is None:
         return False
     automatic_decline = request.outcome == "declined" and request.review_note is None
-    return automatic_decline or request.waiting_for in ("intent", "fee", "card_reason", "limit")
+    return automatic_decline or request.waiting_for in (
+        "guess",
+        "intent",
+        "fee",
+        "card_reason",
+        "limit",
+    )
 
 
 def say(

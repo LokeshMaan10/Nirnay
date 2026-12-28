@@ -82,7 +82,9 @@ def _prompt(requests: list[ServiceRequest], account) -> PromptView | None:
     if kind == "otp":
         code = otp.demo_sms(request.id, service.now())
         return PromptView(kind=kind, buttons=[_button("no", "", "Cancel")], demo_sms=code)
-    if kind == "intent":
+    if kind == "guess":
+        buttons = [_button(kind, "yes", "Yes"), _button(kind, "no", "No")]
+    elif kind == "intent":
         buttons = [_button(kind, v, label) for v, label in service.INTENT_LABELS.items()]
     elif kind == "card_reason":
         buttons = [_button(kind, v, label) for v, label in service.REASON_LABELS.items()]

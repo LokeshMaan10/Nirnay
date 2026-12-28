@@ -74,11 +74,29 @@ TABLE = [
     (replace(FEE, found=BOTH), replace(ACCOUNT, status="frozen"), BLOCKED),
     (replace(YES, found=("fee_refund",)), ACCOUNT, (0, "approved", "act", "fee_small")),
     # unclear: asked once, then a human
+    # one likely request: ask about it, once
+    (Request("other", 0.9, found=("fee_refund",)), ACCOUNT, ask("request_guessed")),
+    (replace(CARD, confidence=0.69), ACCOUNT, ask("request_guessed")),
+    (replace(CARD, confidence=0.69, found=("fee_refund",)), ACCOUNT, ask("request_guessed")),
+    (Request("other", 0.9, ("intent",), ("fee_refund",)), ACCOUNT, ask("request_guessed")),
+    (Request("other", 0.9, ("guess",), ("fee_refund",)), ACCOUNT, ask("other_request")),
+    (Request("other", 0.9, ("guess", "intent")), ACCOUNT, human(3, "other_request")),
+    # the model is sure, but the words name something else
+    (replace(YES, found=("card_replacement",)), ACCOUNT, ask("request_conflict")),
+    (
+        replace(YES, found=("card_replacement",), asked=("intent",)),
+        ACCOUNT,
+        human(3, "request_conflict"),
+    ),
     (Request("other", 0.9), ACCOUNT, ask("other_request")),
     (Request("other", 0.2), ACCOUNT, ask("other_request")),
     (Request("other", 0.9, ("intent",)), ACCOUNT, human(3, "other_request")),
-    (replace(FEE, confidence=0.69), ACCOUNT, ask("intent_unclear")),
-    (replace(FEE, confidence=0.69, asked=("intent",)), ACCOUNT, human(3, "intent_unclear")),
+    (replace(FEE, confidence=0.69, asked=("guess",)), ACCOUNT, ask("intent_unclear")),
+    (
+        replace(FEE, confidence=0.69, asked=("guess", "intent")),
+        ACCOUNT,
+        human(3, "intent_unclear"),
+    ),
     (replace(FEE, fee_id=None), ACCOUNT, ask("fee_unclear")),
     (replace(FEE, fee_id=None, asked=("intent",)), ACCOUNT, ask("fee_unclear")),
     (replace(FEE, fee_id=None, asked=("intent", "fee")), ACCOUNT, human(3, "fee_unclear")),
@@ -156,6 +174,19 @@ def test_the_customer_is_told_that_both_are_looked_at():
     assert "a new card and a higher credit limit" in decide(everything, ACCOUNT, TODAY).message
 
 
+def test_the_guess_is_named_in_the_question():
+    names = {
+        "fee_refund": "Do you want a fee refund?",
+        "card_replacement": "Do you want a new card?",
+        "limit_increase": "Do you want a higher credit limit?",
+    }
+    for name, question in names.items():
+        by_words = decide(Request("other", 0.9, found=(name,)), ACCOUNT, TODAY)
+        by_model = decide(Request(name, 0.5), ACCOUNT, TODAY)
+        assert (by_words.guess, by_words.message) == (name, question)
+        assert (by_model.guess, by_model.message) == (name, question)
+
+
 def test_threshold_is_the_one_the_model_was_tuned_with():
     details = json.loads((ml.REPO / "models/intent.json").read_text(encoding="utf-8"))
     assert policy.INTENT_THRESHOLD == details["threshold"]
@@ -182,8 +213,8 @@ REQUESTS += [
     for intent, confidence, asked, found, yes in product(
         ["fee_refund", "card_replacement", "limit_increase", "other"],
         [0.69, 0.70],
-        [(), ("intent",), ("fee", "card_reason", "limit")],
-        FOUND[1:],
+        [(), ("guess",), ("guess", "intent"), ("fee", "card_reason", "limit")],
+        FOUND,
         [(False, False), (True, False), (False, True)],
     )
 ]
@@ -275,6 +306,7 @@ def test_nothing_is_asked_twice(grid):
     for r, _, _, d in grid:
         if d.next_step == "ask_customer":
             assert d.asks_for and d.asks_for not in r.asked
+            assert (d.asks_for == "guess") == (d.guess is not None)
         else:
             assert d.asks_for is None
 
