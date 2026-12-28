@@ -121,8 +121,24 @@ the decision. Results on 45,927 test customers, scored once:
   did not default, 37.1% of those in their twenties were put in High, against 6.3% of those
   aged 60 or more, and 21.6% of men against 15.1% of women.
 
-See the [results notebook](risk/01_results.ipynb) and the [model card](docs/model-cards/risk.md)
-for charts, fairness and limits.
+**Version 2 tries to shrink those gaps** by weighting the training rows so that every age and
+gender group has the same default rate. Age and gender are never used to score anyone. On
+45,000 new test people, compared with the same model without weights:
+
+| | Without weights | Version 2 |
+|---|---|---|
+| Age gap (points) | 31.8 | 17.7 |
+| Gender gap (points) | 5.6 | 2.0 |
+| ROC-AUC | 0.747 | 0.741 |
+| Defaults caught in High | 50.8% | 49.3% |
+
+*Gap: largest minus smallest share, across groups, of people who did not default but were put
+in High.* The gaps are smaller, not gone, and there is a price. Version 2 no longer beats plain
+logistic regression (0.741), and it overstates the risk of people aged 60 or more by about 2
+points. Version 1 stays the choice until this trade-off is decided.
+
+See the notebooks for [version 1](risk/01_results.ipynb) and [version 2](risk/02_version_2.ipynb),
+and the [model card](docs/model-cards/risk.md) for limits.
 
 To run it, after the analysis steps above and in the same environment:
 
@@ -133,7 +149,11 @@ python risk/stack.py live                        # then noexternal, plus and ste
 python risk/choose.py                            # checks, risk bands, saves the model
 python risk/ensembles.py                         # nine ways of combining models
 python risk/evaluate.py                          # final test; refuses to run twice
-python risk/explain.py                           # reasons for one made-up customer
+python risk/rebalance.py                         # version 2: new test people and weights
+python risk/train_v2.py                          # version 2: trains, checks, saves
+python risk/evaluate_v2.py                       # version 2: final test; refuses to run twice
+python risk/explain.py                           # reasons for one made-up customer (version 2)
+python risk/test_explain.py                      # tests for the reasons
 ```
 
 ## Tests

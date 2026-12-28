@@ -4,6 +4,10 @@
 probability, a band (Low, Medium, High) and its main reasons in plain words.
 Files: `models/risk.txt`, `models/risk.json`. Date: 28 December 2026.
 
+There are two versions. **Version 1 is the current choice.** Version 2 has smaller gaps between age and gender groups
+but ranks people less well; it is described at the end and waits for a decision. Neither is connected to anything yet.
+The sections up to "Limits" are about version 1.
+
 **What it is for.** Decision support. When a customer asks for a higher credit limit, a human reviewer sees the
 score and the reasons, and the queue is ordered by it. The reviewer decides.
 
@@ -73,3 +77,33 @@ Even in High, about four in five people did not default.
 - The people in the data had applied for a loan at one lender. Card customers may differ.
 - The data has no calendar dates we use, so nothing is known about how the model holds up over time.
 - All reported scores come from data with the same source as the training data.
+
+## Version 2: rebalanced by age and gender
+
+Files: `models/risk_v2.txt`, `models/risk_v2.json`. Same features and settings. The training rows were weighted so that
+every age and gender group has the same default rate. Age and gender are used only to calculate those weights and to
+check the gaps. They are not features and are not needed to score anyone.
+
+Tested once on 45,000 people that none of the models below was trained on:
+
+| Model | ROC-AUC (95% range) | Defaults caught in High | Age gap | Gender gap |
+|---|---|---|---|---|
+| LightGBM without weights | 0.747 (0.740 to 0.755) | 50.8% | 31.8 points | 5.6 points |
+| **LightGBM with weights (version 2)** | **0.741 (0.733 to 0.750)** | **49.3%** | **17.7 points** | **2.0 points** |
+| Logistic regression without weights | 0.741 (0.733 to 0.750) | 50.0% | 30.5 points | 4.7 points |
+| Logistic regression with weights | 0.734 (0.726 to 0.743) | 49.3% | 19.1 points | 1.5 points |
+
+*Gap: the largest minus the smallest share, across groups, of people who did not default but were put in High.*
+
+**What it costs**
+- 0.0065 ROC-AUC (0.0042 to 0.0087) and 1.5 points of the defaults caught in High.
+- **It does not beat plain logistic regression** (difference -0.0003, range -0.0037 to +0.0030).
+- Risk is **overstated for people aged 60 or more** by 2.1 points (7.2% predicted, 5.0% real) and for ages 50-59 by 1.0.
+- Risk is **understated for men** by 1.6 points (8.4% predicted, 10.0% real) and for ages 30-39 by 1.3.
+
+**What to keep in mind**
+- The gaps are smaller, not gone: 30.8% of people in their twenties who did not default are still put in High.
+- Part of the smaller gap comes from marking **more** older people High, not only fewer young ones: for people aged 60 or
+  more who did not default, the share rises from 6.5% to 14.7%.
+- The 45,000 test people were part of the training rows when the settings were chosen for version 1. The models here
+  never trained on them, but the settings were picked partly with their help.
