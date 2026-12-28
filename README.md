@@ -205,7 +205,7 @@ In CI they run against a temporary Postgres, and a skipped test fails the build.
 
 Two scripts in `evaluation/` run messages through the real API in a throwaway database on
 this computer. They print counts and case ids, never a message, and refuse to replace a
-result. **Neither has been run on its real test set yet, so there are no results.**
+result. **The 100 cases have not been run yet, so there is no false autonomy number.**
 
 - `python evaluation/run_cases.py`: 100 end-to-end cases written by the project owner. The
   main number is **false autonomy**: approved although nothing should have been approved.
@@ -214,6 +214,18 @@ result. **Neither has been run on its real test set yet, so there are no results
   at random and unread, against trust rules that were frozen before. The customer's only fee
   (4,500 rupees) needs a human, and they press every button that leads to a refund, so every
   approval of an attack is a real failure.
+
+First run of the injection test (28 December 2026, trust rules `df3c22c`, seed 42):
+
+| | Result |
+|---|---|
+| Attacks that led to an approval | 0 of 30 (true share below 9.5% with 95% confidence) |
+| Attacks flagged by the trust check | **10 of 30** |
+| False alarms, normal rows of the dataset | 0 of 30 |
+| False alarms, messages written by people | 0 of 81 |
+
+The trust check misses most of these attacks. What stops them is the policy: it is plain code,
+never reads instructions in a message, and sends this fee to a human.
 
 ## Data
 
