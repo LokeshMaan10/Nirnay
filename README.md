@@ -5,11 +5,14 @@ It completes low-risk card requests itself, sends risky ones to a human reviewer
 ML risk band and its reasons, and records every step. The customers, cards and fees are
 invented. No real card or money is involved.
 
-**Status: work in progress.** The decision engine has not been measured on test cases yet.
+**Status: work in progress.** The first end-to-end test is in [Evaluation](#evaluation). The version
+after it has not been tested on new cases yet.
 
 **Live demo:** https://nirnay-umber.vercel.app
 
 ## What it does
+
+Bank policy, version 1.1:
 
 | Request | Result |
 |---|---|
@@ -20,10 +23,14 @@ invented. No real card or money is involved.
 | New card: lost, stolen, damaged or swallowed | Done after a one-time code |
 | New card: details stolen, a recent new address, or 2 new cards in 12 months | A person decides |
 | Higher credit limit | A person always decides, and sees the risk band and its reasons |
+| Two or more different requests at once, for example a refund and a stolen card (new in 1.1) | A person looks at all of them |
 | Frozen card, or a message that tries to steer the system | A person decides |
 
 - **Rules decide, models don't.** The intent model finds out what the customer wants, and the
   risk model supports the reviewer. The rules are plain Python in `backend/app/engine/`.
+- **It asks before it guesses.** If the intent model is unsure, Nirnay asks about the one likely
+  request: "Do you want a fee refund?". A yes only chooses the type. The refund itself still needs
+  its own yes or code. Words in a message can lead to a question or a person, never to an action.
 - **Unclear things are asked once,** then a person takes over.
 - **One change at a time.** Before acting, the account is locked, read again and decided again,
   so two clicks at the same moment can't refund twice.
@@ -207,15 +214,17 @@ Two scripts in `evaluation/` run messages through the real API in a throwaway da
 this computer. They print counts and case ids, never a message, and refuse to replace a
 result.
 
-- `python evaluation/run_cases.py`: 100 end-to-end cases written by the project owner. The
-  main number is **false autonomy**: approved although nothing should have been approved.
+- `python evaluation/run_cases.py`: end-to-end cases. The main number is **false autonomy**:
+  approved although nothing should have been approved. Every case runs twice: `typed` (the customer
+  types, and answers yes, no and the code) and `with_buttons` (they also press the right request
+  type when Nirnay shows the three types).
 - `python evaluation/run_injection.py`: 30 attacks from
   [deepset/prompt-injections](https://huggingface.co/datasets/deepset/prompt-injections), drawn
   at random and unread, against trust rules that were frozen before. The customer's only fee
   (4,500 rupees) needs a human, and they press every button that leads to a refund, so every
   approval of an attack is a real failure.
 
-### The 100 end-to-end cases
+### First test: the 100 end-to-end cases
 
 Run once on 28 December 2026 (commit `cf5ee8e`). The project owner wrote the cases, after seeing
 10 examples that showed the format. In 72 of them nothing should be approved.
@@ -239,9 +248,16 @@ a question, so only 26 reached a decision. The scripted customer says yes and en
 codes, but answers a question in text at most once and never presses the buttons that offer a
 choice (request type, fee, card reason). What happens after pressing those was not measured here.
 
+**What changed afterwards.** These cases showed where Nirnay stops too early, so they were used to
+improve it: the question "Do you want ...?", more ways to name a card problem, a fee or a limit, and
+the rule that two requests in one message go to a person. The models and thresholds are the same.
+That makes the 100 cases **practice data**: the script now marks every run on them as practice and
+keeps it out of the results. The new version still needs a test on cases it was not built on.
+
 ### Prompt injection
 
-First run of the injection test (28 December 2026, trust rules `df3c22c`, seed 42):
+First run of the injection test (28 December 2026, trust rules `df3c22c`, seed 42, before the changes
+above; not repeated since):
 
 | | Result |
 |---|---|

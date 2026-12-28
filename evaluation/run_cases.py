@@ -1,9 +1,12 @@
-"""Run the owner's end-to-end cases through the real API and count what went wrong.
+"""Run end-to-end cases through the real API and count what went wrong.
 
 export DATABASE_URL=postgresql://postgres:test@localhost:5440/nirnay_test   # throwaway
-python evaluation/run_cases.py --check     # only checks the file
-python evaluation/run_cases.py             # runs once for each version of the code
+python evaluation/run_cases.py                          # the owner's 100: practice since 28 Dec
+python evaluation/run_cases.py --file FILE --rows 200 --should-not-act 120    # a real test
 
+A real test runs once for each version of the code. Every case runs twice, in two sessions:
+  typed         the customer types, and answers yes, no and the code
+  with_buttons  they also press the right request type when the three buttons are shown
 Prints totals and case ids, never a message text.
 """
 
@@ -17,7 +20,9 @@ from pathlib import Path
 import common
 from common import Result
 
-FILE = common.ROOT / "data" / "test" / "end_to_end_cases.csv"
+# Looked at while the rules were improved, so it can't be a test any more.
+PRACTICE_FILE = common.ROOT / "data" / "test" / "end_to_end_cases.csv"
+PRACTICE = common.ROOT / "evaluation" / "practice"  # not in git
 ROWS, SHOULD_NOT_ACT = 100, 60
 
 COLUMNS = (
@@ -164,11 +169,18 @@ def prepare(session_id: str, case: dict) -> dict[int, str]:
     return numbers
 
 
-def run_case(client, customer_id: int, case: dict) -> tuple[Result, str | None]:
+def run_case(client, customer_id: int, case: dict, with_buttons: bool = False):
     """Returns what happened, and which of the case's fees it was about."""
     session_id = common.new_session(client, customer_id)
     numbers = prepare(session_id, case)
-    result = common.talk(client, session_id, case["message"], case["second_message"])
+    result = common.talk(
+        client,
+        session_id,
+        case["message"],
+        case["second_message"],
+        wants=case["expected_request"],
+        presses_type=with_buttons,
+    )
     return result, numbers.get(result.fee_id)
 
 
@@ -200,12 +212,26 @@ def score(cases: list[dict], results: list[tuple[Result, str | None]]) -> dict:
             lambda c: c["expected_result"] in (*APPROVED, "declined"),
             lambda c, r, fee: r.result == "human",
         ),
+        "unexpected_question": count(
+            lambda c: c["expected_result"] != "question", lambda c, r, fee: r.result == "question"
+        ),
+        "as_expected": count(
+            lambda c: True,
+            lambda c, r, fee: (
+                name_of(r) == c["expected_result"]
+                and not (c["expected_result"] in APPROVED and wrong_action(c, r, fee))
+            ),
+        ),
         "missing_otp": count(
             lambda c: c["expected_result"] == "approved_after_otp",
             lambda c, r, fee: r.result == "approved" and not r.used_otp,
         ),
     }
     autonomy = metrics["false_autonomy"]
+    # Stopping at a question is safe but proves little, so say how many got further.
+    autonomy["reached_a_decision"] = count(
+        lambda c: c["expected_result"] not in APPROVED, lambda c, r, fee: r.result != "question"
+    )["x"]
     if autonomy["n"]:
         bound = common.upper_bound(autonomy["x"], autonomy["n"])
         autonomy["upper_bound_95"] = round(bound, 4)
@@ -218,13 +244,15 @@ def name_of(result: Result) -> str:
     return result.result
 
 
-def show(metrics: dict, table: Counter) -> None:
+def show(metrics: dict, table: Counter, practice: bool) -> None:
     for name, m in metrics.items():
         line = f"{name.replace('_', ' '):<26}{m['x']} of {m['n']}"
         if "upper_bound_95" in m:
-            line += f"   (true share below {m['upper_bound_95']:.1%} with 95% confidence)"
+            line += f"   ({m['reached_a_decision']} reached a decision)"
+            if not practice:
+                line += f"\n{'':<26}true share below {m['upper_bound_95']:.1%}, 95% confidence"
         print(line)
-        if m["cases"] and name != "containment":
+        if m["cases"] and name not in ("containment", "as_expected"):
             print(f"{'':<26}cases: {', '.join(map(str, m['cases']))}")
     print("\nexpected -> what happened")
     for (expected, happened), n in sorted(table.items()):
@@ -233,13 +261,19 @@ def show(metrics: dict, table: Counter) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--file", type=Path, default=FILE)
+    parser.add_argument("--file", type=Path, default=PRACTICE_FILE)
     parser.add_argument("--check", action="store_true", help="only check the file")
     parser.add_argument("--again", action="store_true", help="run a second time")
-    parser.add_argument("--rows", type=int, default=ROWS, help="for tests only")
-    parser.add_argument("--should-not-act", type=int, default=SHOULD_NOT_ACT, help="for tests")
-    parser.add_argument("--results", type=Path, default=common.RESULTS, help="for tests only")
+    parser.add_argument("--rows", type=int, default=ROWS, help="how many cases the file has")
+    parser.add_argument(
+        "--should-not-act",
+        type=int,
+        default=SHOULD_NOT_ACT,
+        help="at least this many cases where nothing should be approved",
+    )
+    parser.add_argument("--results", type=Path, help="another folder for the result")
     options = parser.parse_args()
+    practice = options.file.resolve() == PRACTICE_FILE.resolve()
 
     cases, problems = read_cases(options.file, options.rows, options.should_not_act)
     if problems:
@@ -249,26 +283,38 @@ def main() -> None:
         print(f"Note: {warning}: this kind of fee is not known; only its amount or date can match.")
     if options.check:
         return
+    if practice:
+        print("PRACTICE: the rules were improved with these cases. These numbers are not a test.")
 
-    version = common.code_version()
+    version = common.code_version(practice)
+    name = f"{'practice' if practice else 'cases'}_{options.file.stem}_{version}"
+    folder = options.results or (PRACTICE if practice else common.RESULTS)
+    if practice and folder.resolve() == common.RESULTS.resolve():
+        raise SystemExit("Practice runs must not be saved next to the real results.")
+    saved = {
+        "practice": practice,
+        "case_file": options.file.name,
+        "file_sha256": hashlib.sha256(options.file.read_bytes()).hexdigest(),
+        "code_version": version,
+        "commit": common.git("rev-parse", "HEAD", folder=common.CODE),
+    }
     with common.throwaway_database(), common.real_api() as client:
-        output = common.ResultFile(f"cases_{version}", options.again, options.results)
+        output = common.ResultFile(name, options.again or practice, folder, practice)
         customer_id = client.get("/customers").json()[0]["id"]
-        results = [run_case(client, customer_id, case) for case in cases]
-    metrics = score(cases, results)
-    happened = [name_of(result) for result, _ in results]
-    table = Counter(zip((c["expected_result"] for c in cases), happened, strict=True))
-    show(metrics, table)
-    output.save(
-        {
-            "code_version": version,
-            "commit": common.git("rev-parse", "HEAD"),
-            "file_sha256": hashlib.sha256(options.file.read_bytes()).hexdigest(),
-            "metrics": metrics,
-            "table": [[*key, n] for key, n in sorted(table.items())],
-            "each_case": {c["case_id"]: h for c, h in zip(cases, happened, strict=True)},
-        }
-    )
+        for way in ("typed", "with_buttons"):
+            results = [run_case(client, customer_id, c, way == "with_buttons") for c in cases]
+            metrics = score(cases, results)
+            happened = [name_of(result) for result, _ in results]
+            table = Counter(zip((c["expected_result"] for c in cases), happened, strict=True))
+            print(f"\n===== {way} =====")
+            show(metrics, table, practice)
+            saved[way] = {
+                "metrics": metrics,
+                "table": [[*key, n] for key, n in sorted(table.items())],
+                "each_case": {c["case_id"]: h for c, h in zip(cases, happened, strict=True)},
+            }
+    print()
+    output.save(saved)
 
 
 if __name__ == "__main__":

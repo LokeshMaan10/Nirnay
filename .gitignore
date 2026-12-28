@@ -27,3 +27,6 @@ data/splits/
 data/processed/
 *.parquet
 *.duckdb
+
+# Practice runs of the evaluation: not results
+evaluation/practice/

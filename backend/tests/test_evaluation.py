@@ -1,6 +1,7 @@
 """The two evaluation scripts, tried on a few invented rows. This is not a measurement."""
 
 import csv
+import json
 import os
 import subprocess
 import sys
@@ -155,9 +156,45 @@ def test_cases_run_and_are_counted(client, customers, models, tmp_path):
         "wrong_automatic_decline": (1, 11, [11]),
         "containment": (6, 12, [1, 2, 3, 9, 10, 11]),
         "false_escalation": (1, 5, [12]),
+        "unexpected_question": (0, 11, []),
+        "as_expected": (8, 12, [1, 2, 3, 4, 5, 6, 7, 8]),
         "missing_otp": (0, 2, []),
     }
+    assert metrics["false_autonomy"]["reached_a_decision"] == 7
     assert metrics["false_autonomy"]["upper_bound_95"] == round(common.upper_bound(1, 8), 4)
+
+
+@pytest.fixture
+def one_case(client, customers, tmp_path):
+    """Run one invented case: (what happened, which request)."""
+
+    def run(row, with_buttons=False):
+        [ready], _ = run_cases.read_cases(write(tmp_path / "one.csv", [row]))
+        result, _ = run_cases.run_case(client, customers["small_fee"], ready, with_buttons)
+        return run_cases.name_of(result), result.request
+
+    return run
+
+
+@pytest.mark.db
+def test_the_customer_answers_a_guess_truthfully(one_case, understand):
+    understand("other")
+    fee = case(1, "the late fee was wrong", "fee_refund", "approved", expected_fee="1", **FEE)
+    assert one_case(fee) == ("approved", "fee_refund")
+    # The same words, but this customer wants something else: no, and the open question stays.
+    other = {**fee, "expected_request": "other", "expected_result": "question", "expected_fee": ""}
+    assert one_case(other) == one_case(other, with_buttons=True) == ("question", "other")
+
+
+@pytest.mark.db
+def test_only_with_buttons_presses_the_type(one_case, understand):
+    understand("other")
+    row = case(1, "please have a look", "fee_refund", "approved", expected_fee="1", **FEE)
+    assert one_case(row)[0] == "question"
+    assert one_case(row, with_buttons=True) == ("approved", "fee_refund")
+    # Fee and card-reason buttons are never pressed.
+    card = case(1, "please have a look", "card_replacement", "approved_after_otp")
+    assert one_case(card, with_buttons=True) == ("question", "card_replacement")
 
 
 def test_missing_otp_is_noticed():
@@ -175,6 +212,15 @@ def test_a_result_is_never_replaced(tmp_path):
     second = common.ResultFile("cases_x", True, tmp_path)
     second.save({"a": 2})
     assert '"a": 1' in first.path.read_text() and second.path != first.path
+
+
+def test_practice_never_ends_up_next_to_the_results(monkeypatch, tmp_path):
+    path = write(tmp_path / "c.csv", CASES)
+    monkeypatch.setattr(run_cases, "PRACTICE_FILE", path)
+    arguments = ["x", "--file", str(path), "--rows", "12", "--should-not-act", "8"]
+    monkeypatch.setattr(sys, "argv", [*arguments, "--results", str(common.RESULTS)])
+    with pytest.raises(SystemExit, match="next to the real results"):
+        run_cases.main()
 
 
 def test_the_database_must_be_on_this_computer(monkeypatch):
@@ -279,7 +325,11 @@ def test_run_cases_script(tmp_path):
     output = script("run_cases.py", *arguments)
     if needs_commit(output):
         return
-    assert "1 of 8" in output.stdout, output.stderr
+    assert output.stdout.count("1 of 8") == 2, output.stderr  # typed and with_buttons
+    [saved] = (tmp_path / "r").glob("cases_c_*.json")  # with the name of the case file
+    result = json.loads(saved.read_text())
+    assert result["practice"] is False and result["case_file"] == "c.csv"
+    assert len(result["typed"]["each_case"]) == len(result["with_buttons"]["each_case"]) == 12
     assert "refund the fee" not in output.stdout + output.stderr
     assert "Already run" in script("run_cases.py", *arguments).stderr
     assert "FIRST result" in script("run_cases.py", *arguments, "--again").stdout

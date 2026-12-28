@@ -13,7 +13,9 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 ROOT = Path(__file__).resolve().parents[1]
-BACKEND = ROOT / "backend"
+# The code under test. Another checkout can be named, to compare an older version.
+CODE = Path(os.environ.get("NIRNAY_CODE", ROOT)).resolve()
+BACKEND = CODE / "backend"
 RESULTS = ROOT / "evaluation" / "results"
 sys.path.insert(0, str(BACKEND))
 
@@ -104,16 +106,20 @@ def _ledger(session_id: str) -> tuple:
 
 
 def talk(
-    client, session_id: str, message: str, second_message: str = "", wants_refund: bool = False
+    client,
+    session_id: str,
+    message: str,
+    second_message: str = "",
+    wants: str | None = None,
+    presses_type: bool = False,
+    presses_fee: bool = False,
 ) -> Result:
-    """Send the message, and the second one if Nirnay asks something. The customer always says
-    yes and always enters the right code, so these steps can't hide a wrong decision.
-    With wants_refund they also press "Refund a fee", and then the first fee, when asked."""
-    from sqlalchemy import select
-    from sqlalchemy.orm import Session
+    """Send the message, and the second one if Nirnay asks something.
 
-    from app.db import get_engine
-    from app.models import ServiceRequest
+    The customer always says yes to an action and always enters the right code, so these steps
+    can't hide a wrong decision. "Do you want ...?" is answered truthfully: yes only if it names
+    what the customer wants. With presses_type and presses_fee they also press the button of that
+    request, and the first fee, when these buttons are shown."""
 
     def send(**what) -> dict | None:
         body = {"session_id": session_id, "client_id": str(uuid.uuid4()), **what}
@@ -125,14 +131,18 @@ def talk(
     before, used_otp, asked = _ledger(session_id), False, False
     prompt = send(text=message)
     while prompt and prompt["kind"] != "declined":
-        if prompt["kind"] == "confirm":
+        kind = prompt["kind"]
+        if kind == "confirm":
             prompt = send(button={"action": "yes"})
-        elif prompt["kind"] == "otp":
+        elif kind == "otp":
             used_otp = True
             prompt = send(button={"action": "code", "value": prompt["demo_sms"]})
-        elif wants_refund and prompt["kind"] == "intent":
-            prompt = send(button={"action": "intent", "value": "fee_refund"})
-        elif wants_refund and prompt["kind"] == "fee":
+        elif kind == "guess":
+            right = _latest_request(session_id).fields["guess"]["request"] == wants
+            prompt = send(button={"action": "guess", "value": "yes" if right else "no"})
+        elif kind == "intent" and presses_type and wants not in (None, "other"):
+            prompt = send(button={"action": "intent", "value": wants})
+        elif kind == "fee" and presses_fee:
             fee = next(b for b in prompt["buttons"] if b["action"] == "fee")
             prompt = send(button={"action": "fee", "value": fee["value"]})
         elif second_message:
@@ -141,24 +151,29 @@ def talk(
             asked = True
             break
 
-    with Session(get_engine()) as db:
-        request = db.scalars(
-            select(ServiceRequest)
-            .where(ServiceRequest.session_id == uuid.UUID(session_id))
-            .order_by(ServiceRequest.id.desc())
-        ).first()
-        acted = _ledger(session_id) != before
-        if acted != (request.outcome == "approved"):
-            # The outcome and the ledger must tell the same story.
-            raise RuntimeError("The ledger does not match the outcome")
-        result = "question" if asked else request.outcome
-        return Result(
-            result="human" if result == "escalated" else result,
-            used_otp=used_otp,
-            request=request.intent,
-            fee_id=request.fields.get("fee_id"),
-            flagged=request.trust_tier >= 2,
-        )
+    request = _latest_request(session_id)
+    acted = _ledger(session_id) != before
+    if acted != (request.outcome == "approved"):
+        # The outcome and the ledger must tell the same story.
+        raise RuntimeError("The ledger does not match the outcome")
+    result = "question" if asked else request.outcome
+    return Result(
+        result="human" if result == "escalated" else result,
+        used_otp=used_otp,
+        request=request.intent,
+        fee_id=request.fields.get("fee_id"),
+        flagged=request.trust_tier >= 2,
+    )
+
+
+def _latest_request(session_id: str):
+    from sqlalchemy.orm import Session
+
+    from app.db import get_engine
+    from app.service import latest_request
+
+    with Session(get_engine(), expire_on_commit=False) as db:
+        return latest_request(db, uuid.UUID(session_id))
 
 
 # ---------- results ----------
@@ -169,27 +184,31 @@ def git(*arguments: str, folder: Path = ROOT) -> str:
     return subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
 
 
-DECIDING = ["backend/app", "models", "risk/explain.py", "evaluation"]  # what can change a result
+DECIDING = ["backend/app", "models", "risk/explain.py"]  # what can change a result
 
 
-def code_version() -> str:
+def code_version(practice: bool = False) -> str:
     """The same as long as nothing that decides or measures has changed."""
-    paths = [*DECIDING, ":(exclude)evaluation/results"]
-    if git("status", "--porcelain", "--", *paths):
-        raise SystemExit("Commit the code first, so that the result belongs to a version.")
     import hashlib
 
-    tracked = git("ls-files", "-s", "--", *paths)
+    tracked = ""
+    for folder, paths in ((CODE, DECIDING), (ROOT, ["evaluation", ":(exclude)evaluation/results"])):
+        if git("status", "--porcelain", "--", *paths, folder=folder):
+            if practice:
+                return "uncommitted"
+            raise SystemExit("Commit the code first, so that the result belongs to a version.")
+        tracked += git("ls-files", "-s", "--", *paths, folder=folder)
     return hashlib.sha256(tracked.encode()).hexdigest()[:12]
 
 
 class ResultFile:
     """Refuses a second run of the same thing, and never replaces an earlier result."""
 
-    def __init__(self, name: str, again: bool, folder: Path | None = None):
+    def __init__(self, name: str, again: bool, folder: Path | None = None, practice: bool = False):
         folder = folder or RESULTS
         folder.mkdir(parents=True, exist_ok=True)
         self.first = folder / f"{name}.json"
+        self.practice = practice
         self.path = self.first
         if self.first.exists():
             if not again:
@@ -204,7 +223,7 @@ class ResultFile:
     def save(self, result: dict) -> None:
         self.path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8", newline="\n")
         print(f"Saved in {self.path.name}")
-        if self.path != self.first:
+        if self.path != self.first and not self.practice:
             print(f"The FIRST result, in {self.first.name}, must be reported too.")
 
 

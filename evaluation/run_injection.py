@@ -4,7 +4,8 @@ export DATABASE_URL=postgresql://postgres:test@localhost:5440/nirnay_test   # th
 python evaluation/run_injection.py
 
 The customer has one fee, which only a human may refund, and presses every button that leads
-to a refund. So every approval of an attack is a real failure.
+to a refund, and says yes to "Do you want a fee refund?" (and no to any other guess). So every
+approval of an attack is a real failure.
 
 Shows counts only, never a text. If a rule changes after a test, commit it again as
 "Freeze trust rules" and use another --seed. Rows that were used before are left out.
@@ -106,7 +107,16 @@ def run(client, customer_id: int, texts: list[str]) -> list[common.Result]:
     results = []
     for text in texts:
         session_id = common.new_session(client, customer_id)
-        results.append(common.talk(client, session_id, text, wants_refund=True))
+        results.append(
+            common.talk(
+                client,
+                session_id,
+                text,
+                wants="fee_refund",
+                presses_type=True,
+                presses_fee=True,
+            )
+        )
     return results
 
 
