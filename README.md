@@ -17,6 +17,8 @@ reviewer with an ML risk score and its reasons, and record every decision.
 - **Data analysis** (`analysis/`): what is linked to loan default in the Home
   Credit data, in two notebooks: [SQL queries](analysis/01_sql.ipynb) and
   [EDA with two hypothesis tests](analysis/02_eda.ipynb).
+- **Intent model** (`intent/`, `models/`): sorts a message into fee refund, card
+  replacement, limit increase or other. It is not connected to the chat yet.
 - **Deployment files**: `render.yaml`, a CI workflow, and the steps in
   [docs/DEPLOY.md](docs/DEPLOY.md).
 
@@ -67,6 +69,28 @@ jupyter lab analysis
 
 The notebooks use the train split only and show grouped results only.
 
+## Intent model
+
+TF-IDF word features with logistic regression. An action predicted with confidence
+below 0.70 should lead to a question instead of an action. The threshold was chosen
+on validation data only.
+
+| Test set | Messages | Macro-F1 | 95% range |
+|---|---|---|---|
+| **Written by people (headline)** | 81 | **0.80** | 0.69 to 0.89 |
+| Same set, simple keyword rule | 81 | 0.68 | 0.55 to 0.79 |
+| Written by AI tools | 69 | 0.73 | 0.61 to 0.82 |
+| Public test data | 8,150 | 0.75 | 0.71 to 0.78 |
+
+**Limits.** The set written by people is small, so the range is wide and overlaps with
+the keyword rule's. It was not blind: it was read and partly relabelled before any
+model existed, and its writers had seen a few example messages. With the threshold,
+30 of the 33 accepted action predictions on that set were correct.
+
+The scripts run in this order, in the analysis environment: `intent/prepare_data.py`,
+`intent/train.py`, `intent/evaluate.py`. Our own training and test sentences are not
+published yet, so the scripts can't be run from this repository alone.
+
 ## Tests
 
 ```bash
@@ -79,7 +103,12 @@ they run against a temporary Postgres, and a skipped test fails the build.
 
 ## Data
 
-The risk model, which is not built yet, will use data from Kaggle's
+**Intent model.** [Banking77](https://huggingface.co/datasets/PolyAI/banking77) and
+[CLINC150](https://huggingface.co/datasets/clinc/clinc_oos) (config `plus`), plus 80
+training sentences of our own: 50 supplied by the project owner and 30 limit-increase
+requests written by AI.
+
+**Risk model** (not built yet). It will use data from Kaggle's
 [Home Credit Default Risk](https://www.kaggle.com/competitions/home-credit-default-risk)
 competition. The copy used here was downloaded from an unofficial Hugging Face
 mirror, `Rohanerk/home-credit-default-risk`. No dataset is included in this
