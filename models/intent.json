@@ -1,0 +1,27 @@
+{
+  "threshold": 0.7,
+  "settings": {
+    "features": "words",
+    "C": 10,
+    "ai_sentences": true
+  },
+  "classes": [
+    "fee_refund",
+    "card_replacement",
+    "limit_increase",
+    "other"
+  ],
+  "training_rows": 2270,
+  "scikit_learn": "1.9.1",
+  "date": "2026-12-28",
+  "validation": {
+    "rows": 568,
+    "macro_f1": 0.9421,
+    "class_f1": {
+      "fee_refund": 0.9683,
+      "card_replacement": 0.9192,
+      "limit_increase": 0.9206,
+      "other": 0.9602
+    }
+  }
+}
