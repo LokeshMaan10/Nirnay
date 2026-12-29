@@ -1,0 +1,40 @@
+{
+ "chosen": {
+  "model": "distilbert/distilbert-base-uncased",
+  "rate": 5e-05,
+  "epochs": 3,
+  "macro_f1": 0.9792718103888096
+ },
+ "seeds": {
+  "42": {
+   "validation_macro_f1": 0.9792718103888096,
+   "class_f1": {
+    "fee_refund": 0.9677,
+    "card_replacement": 0.9691,
+    "limit_increase": 1.0,
+    "other": 0.9803
+   },
+   "threshold": 0.3
+  },
+  "43": {
+   "validation_macro_f1": 0.97991233910071,
+   "class_f1": {
+    "fee_refund": 0.977,
+    "card_replacement": 0.9744,
+    "limit_increase": 0.9851,
+    "other": 0.9833
+   },
+   "threshold": 0.3
+  },
+  "44": {
+   "validation_macro_f1": 0.9803077830900259,
+   "class_f1": {
+    "fee_refund": 0.9815,
+    "card_replacement": 0.9846,
+    "limit_increase": 0.9688,
+    "other": 0.9864
+   },
+   "threshold": 0.3
+  }
+ }
+}

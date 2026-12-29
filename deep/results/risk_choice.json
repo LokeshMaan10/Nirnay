@@ -1,0 +1,51 @@
+{
+ "tries": [
+  {
+   "layers": [
+    64
+   ],
+   "dropout": 0.1,
+   "epochs": 16,
+   "numbers_learned": 6785,
+   "roc_auc": 0.7392637313397636
+  },
+  {
+   "layers": [
+    64
+   ],
+   "dropout": 0.3,
+   "epochs": 28,
+   "numbers_learned": 6785,
+   "roc_auc": 0.7396269347215239
+  },
+  {
+   "layers": [
+    128,
+    64
+   ],
+   "dropout": 0.1,
+   "epochs": 7,
+   "numbers_learned": 21761,
+   "roc_auc": 0.7383578221987567
+  },
+  {
+   "layers": [
+    128,
+    64
+   ],
+   "dropout": 0.3,
+   "epochs": 7,
+   "numbers_learned": 21761,
+   "roc_auc": 0.7391240874192854
+  }
+ ],
+ "chosen": {
+  "layers": [
+   64
+  ],
+  "dropout": 0.3,
+  "epochs": 28,
+  "numbers_learned": 6785,
+  "roc_auc": 0.7396269347215239
+ }
+}
