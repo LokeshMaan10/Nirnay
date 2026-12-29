@@ -216,7 +216,9 @@ def test_a_result_is_never_replaced(tmp_path):
 
 def test_practice_never_ends_up_next_to_the_results(monkeypatch, tmp_path):
     path = write(tmp_path / "c.csv", CASES)
-    monkeypatch.setattr(run_cases, "PRACTICE_FILE", path)
+    names = [path.name for path in run_cases.PRACTICE_FILES]
+    assert names == ["end_to_end_cases.csv", "end_to_end_cases_ai.csv"]
+    monkeypatch.setattr(run_cases, "PRACTICE_FILES", [path])
     arguments = ["x", "--file", str(path), "--rows", "12", "--should-not-act", "8"]
     monkeypatch.setattr(sys, "argv", [*arguments, "--results", str(common.RESULTS)])
     with pytest.raises(SystemExit, match="next to the real results"):

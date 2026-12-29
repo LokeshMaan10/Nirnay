@@ -161,7 +161,7 @@ def test_a_decline_offers_a_human():
 
 def test_the_question_names_the_action():
     account = replace(ACCOUNT, fees=(Fee(1, 300, ago(9), kind="late fee"),))
-    assert decide(FEE, account, TODAY).message == "Refund the late fee of 300 rupees?"
+    assert decide(FEE, account, TODAY).message.startswith("Refund the late fee of 300 rupees?")
     assert "send you a new card because yours was lost" in decide(CARD, ACCOUNT, TODAY).message
 
 

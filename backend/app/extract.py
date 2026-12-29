@@ -156,7 +156,7 @@ def _choose_between(text: str, fees: Sequence[Fee], today: date) -> int | None:
         return None
     without = re.sub(NOT_THIS, " ", text, flags=re.IGNORECASE)
     # The part that asks for the money counts more than the part that only lists the fees.
-    parts = [p for p in re.split(r"(?<!\brs)[.;!?]+(?!\d)", without, flags=re.I)]
+    parts = [p for p in re.split(SENTENCE_END, without, flags=re.I)]
     asking = [part for part in parts if re.search(WANTS_BACK, part, re.IGNORECASE)]
     for part in [" . ".join(asking), without]:
         if any(_clues(part, fees)):
@@ -242,7 +242,13 @@ def find_card_reason(texts: Sequence[str]) -> str | None:
 
 # ---------- limit ----------
 
-BEFORE_TARGET = r"\b(to|upto|till|until|limit\W+(of|as|be|is|should be)|make\W+it|set\W+it)\W*$"
+FEE = (
+    r"(fees?|penalty|surcharges?"
+    r"|(late|annual|foreign|extra|hidden|cash|service)\W+(\w+\W+)?charges?)"
+)
+LIMIT = r"(limit|credit line|spending power)"
+
+BEFORE_TARGET = r"\b(to|upto|till|until|limit\W+(of|as|be|should be)|make\W+it|set\W+it)\W*$"
 NOT_TARGET = r"\b(due|thanks|according|compared|close|next)\W+to\W*$"
 BEFORE_STEP = r"\b(by|extra|additional|another|(increase|raise|hike|addition)\W+of|add)\W*$"
 AFTER_STEP = r"\W*(more|extra|additional|higher|on top)\b"
@@ -256,6 +262,88 @@ CURRENT = (
 )
 
 
+# Which amount is a wanted credit limit, also without a word like "raise"?
+WANT = (
+    r"(want|need|like|set|make|made|give|change|fix|keep|put|should|chaht[aei]"
+    rf"|{WISH}|rakh(o|\s?do)|bana(o|\s?do))"
+)
+# "my limit is 50,000", "I went over my limit": this is how it is, not a wish.
+STATE = (
+    r"(is|was|were|has|have|had|hai|hain|tha|thi|from|current(ly)?|existing|already|still|stays?"
+    r"|over|above|within|under|used|hit|reach\w*|cross\w*|exceed\w*|maxed|reduced|lowered)"
+)
+# The amount is about something else: a fee, a payment, a purchase.
+OTHER_MONEY = (
+    rf"({FEE}|refund\w*|revers\w+|waiv\w+|return\w*|wapas|charged|took|deducted|pay|paid|bill"
+    r"|spen[dt]|buy|bought|cost\w*|cash|loan|earn\w*|salary|income)"
+)
+NOT_WANTED = r"(n't|\bnot|\bnever)\W+(want|need|like|set|make|change)\W+(\w+\W+){0,3}$"
+# "why was my limit set at", "you set my limit at". But "can you set my limit at" is a wish.
+PAST = (
+    r"\b(why|was|were)\W+(\w+\W+){0,2}$"
+    r"|(?<!can )(?<!could )(?<!would )(?<!will )\byou\W+(have\W+)?"
+    r"(set|made|gave|put|fixed|changed)\W+(\w+\W+){0,2}$"
+)
+SENTENCE_END = r"(?<!\brs)[.;!?]+(?!\d)"
+
+
+def wanted_limits(text: str) -> set[int]:
+    """Where in the text a wanted credit limit starts: "set my limit at 90,000"."""
+    spans = [(start, end) for _, _, start, end in amounts(text)]
+    plain = text.lower().replace("\u2019", "'")
+    for start, end in spans:
+        plain = plain[:start] + "9" * (end - start) + plain[end:]  # "1.5 lakh" is one word now
+    return {start for start, end in spans if _is_wanted_limit(f"{plain[:start]} ", plain[end:])}
+
+
+def _is_wanted_limit(before: str, after: str) -> bool:
+    # "can I have a 90,000 limit", "send a new card with a limit of 90,000"
+    before = re.sub(r"\b((can|could|may) i|to)\W+(please\W+)?have\b", "want", before)
+    before = re.sub(r"\b(want|need|send|issue|give)\b([^.!?]{0,40})\bwith\b", r"\1\2 want", before)
+    sentence = re.split(SENTENCE_END, before)[-1]
+    after = re.split(SENTENCE_END, after)[0]
+    wish_after = rf"\s*((tak|total|honi|hona|bhi)\s+){{0,2}}({WISH}|{WANT})\b"
+    if not re.search(r"\b(increas|rais|hik|extend|badh|barh)", sentence):
+        # "raise my limit 80,000 please" can also mean 80,000 more
+        wish_after += r"|\s*(please|pls)\b"
+
+    # "a 90,000 limit"
+    if limit := re.match(rf"\s*((ka|ki|ke|total|credit|card)\s+){{0,3}}{LIMIT}\b", after):
+        near = " ".join(sentence.split()[-4:]) + " "
+        if re.search(NOT_WANTED, sentence) or re.search(rf"\b{STATE}\b", near):
+            return False
+        return bool(re.search(rf"\b{WANT}\b", near) or re.match(wish_after, after[limit.end() :]))
+
+    # "my limit ... 90,000". "Make it 90,000" may be a sentence of its own.
+    if re.search(r"\b(make|set|change|take|raise|increase)\W+it\W+((to|at)\W+)?$", sentence):
+        sentence = before
+    limits = list(re.finditer(rf"\b{LIMIT}\b", sentence))
+    if not limits:
+        return False
+    first, between = sentence[: limits[-1].start()], sentence[limits[-1].end() :]
+    if (
+        len(between.split()) > 12
+        or re.search(rf"\b{OTHER_MONEY}\b", between)
+        or re.match(rf"\s*(\w+\s+){{0,2}}{FEE}\b", after)
+        or re.search(PAST, first)
+        or re.search(NOT_WANTED, first)
+        or re.search(NOT_WANTED, between)
+    ):
+        return False
+    # Only what follows the last "is" or "was" counts: "my limit is 50,000, make it 90,000".
+    now = re.split(rf"\b{STATE}\b", between)[-1]
+    if re.search(rf"\b{WANT}\b", now):
+        return True
+    near = " ".join(first.split()[-4:])
+    if now != between or re.search(rf"\b{STATE}\b", near):
+        return False
+    return bool(
+        re.search(r"\b(to|at|be|as|upto|till|until)\W+(\w+\W+)?$", between)
+        or re.search(rf"\b{WANT}\b", near)
+        or re.match(wish_after, after)
+    )
+
+
 def find_limit(texts: Sequence[str], current: int, answering: bool = False) -> int | None:
     """The new total limit. answering: the newest message answers "which limit?"."""
     for place, text in enumerate(reversed(texts)):
@@ -267,6 +355,7 @@ def find_limit(texts: Sequence[str], current: int, answering: bool = False) -> i
 
 def _find_limit_in(text: str, current: int, answering: bool) -> int | None:
     targets, steps, bare = set(), set(), set()
+    wanted_at = wanted_limits(text)
     for value, _, start, end in amounts(text):
         before, after = text[:start].rstrip("₹ "), text[end:]
         if re.search(BEFORE_STEP, before, re.I) or re.match(AFTER_STEP, after, re.I):
@@ -275,6 +364,8 @@ def _find_limit_in(text: str, current: int, answering: bool) -> int | None:
             # A new limit can't be below the current one, so a small amount is what to add.
             # "Badha do" with a larger amount can mean both, so that is asked.
             (steps if value < current else bare).add(value)
+        elif start in wanted_at:
+            targets.add(value)
         elif re.search(NOT_TARGET, before, re.I) or re.search(CURRENT, before, re.I):
             continue
         elif re.search(BEFORE_TARGET, before, re.I) or re.match(AFTER_TARGET, after, re.I):

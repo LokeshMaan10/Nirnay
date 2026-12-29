@@ -20,10 +20,11 @@ def test_small_fee_needs_a_yes(start, understand):
     understand("fee_refund")
     chat = start("small_fee")
     chat.say("Refund my late fee")
-    assert chat.reply == "Refund the late fee of 300 rupees?"
+    assert chat.reply == "Refund the late fee of 300 rupees? I will only do this one thing."
     assert chat.fees[0].refunded_on is None
     chat.press("yes")
     assert "has been refunded" in chat.reply
+    assert "If you need something else, please write again." in chat.reply
     assert chat.fees[0].refunded_on == service.now().date()
     assert chat.prompt is None
     assert chat.steps == [
@@ -49,7 +50,9 @@ def test_another_message_puts_the_question_aside(start, understand):
     chat.say("Refund the late fee")
     chat.say("yes, but the cash withdrawal fee")  # not a plain yes
     assert chat.requests[0].outcome == "cancelled"
-    assert chat.reply == "Refund the cash withdrawal fee of 450 rupees?"
+    assert (
+        chat.reply == "Refund the cash withdrawal fee of 450 rupees? I will only do this one thing."
+    )
     assert all(fee.refunded_on is None for fee in chat.fees)
 
 
@@ -58,7 +61,8 @@ def test_medium_fee_needs_the_code(start, understand):
     chat = start("medium_fee")
     chat.say("Refund my fee")
     assert chat.reply == (
-        "To refund the foreign transaction fee of 1,200 rupees, please enter the code we sent you."
+        "To refund the foreign transaction fee of 1,200 rupees, please enter the code we sent you. "
+        "I will only do this one thing."
     )
     assert chat.fees[0].refunded_on is None
     chat.press("code", chat.prompt["demo_sms"])
@@ -127,7 +131,9 @@ def test_yes_to_a_guess_only_chooses_the_type(start, understand, yes):
     assert chat.reply == "Do you want a fee refund?"
     assert [b["label"] for b in chat.prompt["buttons"]] == ["Yes", "No", "Talk to a person"]
     chat.press("guess", "yes") if yes == "button" else chat.say(yes)
-    assert chat.reply == "Refund the late fee of 300 rupees?"  # its own yes is still needed
+    assert (
+        chat.reply == "Refund the late fee of 300 rupees? I will only do this one thing."
+    )  # its own yes is still needed
     assert chat.fees[0].refunded_on is None
     chat.press("yes")
     assert chat.fees[0].refunded_on is not None
@@ -407,13 +413,15 @@ def test_answers_by_button_and_by_text(start, understand):
     chat = start("two_fees")
     chat.say("the cash withdrawal thing is not okay")
     chat.press("intent", "fee_refund")  # the fee is known from the first message
-    assert chat.reply == "Refund the cash withdrawal fee of 450 rupees?"
+    assert (
+        chat.reply == "Refund the cash withdrawal fee of 450 rupees? I will only do this one thing."
+    )
     chat.press("no")
 
     understand("fee_refund")
     chat.say("refund my fee")
     chat.press("fee", str(chat.fees[0].id))
-    assert chat.reply == "Refund the late fee of 300 rupees?"
+    assert chat.reply == "Refund the late fee of 300 rupees? I will only do this one thing."
     chat.press("no")
 
     understand("limit_increase")
@@ -607,3 +615,12 @@ def test_two_simultaneous_clicks_act_once(start, understand, intent):
 
     assert result == ["refused"]
     assert [step[2] for step in chat.steps].count("approved") == 1
+
+
+def test_a_limit_without_the_word_raise_is_not_lost(start, understand):
+    understand("fee_refund")
+    chat = start("small_fee")
+    chat.say("Please waive the late fee, and set my limit at 90,000")
+    assert chat.prompt is None and "a fee refund and a higher credit limit" in chat.reply
+    assert chat.steps == [("system", "human", "escalated", "two_requests")]
+    assert chat.requests[0].fields["requested_limit"] == 90_000

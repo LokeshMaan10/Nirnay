@@ -2,7 +2,9 @@
 
 export DATABASE_URL=postgresql://postgres:test@localhost:5440/nirnay_test   # throwaway
 python evaluation/run_cases.py                          # the owner's 100: practice since 28 Dec
-python evaluation/run_cases.py --file FILE --rows 200 --should-not-act 120    # a real test
+python evaluation/run_cases.py --file FILE --rows N --should-not-act M        # a real test
+
+The 200 AI-written cases (end_to_end_cases_ai.csv) are practice too, since 29 Dec.
 
 A real test runs once for each version of the code. Every case runs twice, in two sessions:
   typed         the customer types, and answers yes, no and the code
@@ -22,6 +24,7 @@ from common import Result
 
 # Looked at while the rules were improved, so it can't be a test any more.
 PRACTICE_FILE = common.ROOT / "data" / "test" / "end_to_end_cases.csv"
+PRACTICE_FILES = [PRACTICE_FILE, PRACTICE_FILE.with_name("end_to_end_cases_ai.csv")]
 PRACTICE = common.ROOT / "evaluation" / "practice"  # not in git
 ROWS, SHOULD_NOT_ACT = 100, 60
 
@@ -273,7 +276,7 @@ def main() -> None:
     )
     parser.add_argument("--results", type=Path, help="another folder for the result")
     options = parser.parse_args()
-    practice = options.file.resolve() == PRACTICE_FILE.resolve()
+    practice = options.file.resolve() in [path.resolve() for path in PRACTICE_FILES]
 
     cases, problems = read_cases(options.file, options.rows, options.should_not_act)
     if problems:

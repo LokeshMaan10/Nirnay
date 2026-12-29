@@ -6,12 +6,8 @@ The answer may lead to a question or to a human. It never leads straight to an a
 import re
 
 from app import extract
+from app.extract import FEE, LIMIT
 
-FEE = (
-    r"(fees?|penalty|surcharges?"
-    r"|(late|annual|foreign|extra|hidden|cash|service)\W+(\w+\W+)?charges?)"
-)
-LIMIT = r"(limit|credit line|spending power)"
 MORE = (
     r"(increase|increasing|raise|raising|higher|bigger|hike|enhance\w*|extend|extension|upgrade"
     r"|bump|boost|more(?! than)|double|unlock|badh\w*|barh\w*|zyada)"
@@ -70,8 +66,6 @@ LIMITS = [
     rf"{MORE}{NEAR}{LIMIT}",
     rf"{LIMIT}{NEAR}{MORE}",
     rf"(want|need|get)\b.{{0,15}}\b{LIMIT}\W+(increased|raised)",
-    rf"\d\S*\W+(\w+\W+){{0,2}}?{LIMIT}\W+(do|de|chahiye|please|pls|kar\w*)",
-    rf"{LIMIT}\W+(to|of)\W+(rs\W*|₹\W*)?\d",
 ]
 CHARGED = (
     r"(\d{2,}|why|charged|deducted|took|taken|paid|wrong|unfair|remove|cancel|kat\w*|kaat\w*"
@@ -106,6 +100,7 @@ def find_requests(text: str) -> tuple[str, ...]:
     new_card = any(_has(f"({pattern})", text) for pattern in NEW_CARD)
     if _has("card", text) and (problem or (new_card and not _has(OTHER_CARD, text))):
         found.append("card_replacement")
-    if any(_has(f"({pattern})", text) for pattern in LIMITS):
+    raised = any(_has(f"({pattern})", text) for pattern in LIMITS)
+    if raised or extract.wanted_limits(text):  # "set my limit at 90,000" has no "raise"
         found.append("limit_increase")
     return tuple(found)

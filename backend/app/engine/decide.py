@@ -24,6 +24,9 @@ NAMES = {
 }
 
 HUMAN = "A person from our team will look at your request."
+# If the words of a second request were missed, the customer can still notice it here.
+ONLY_THIS = "I will only do this one thing."
+WRITE_AGAIN = "If you need something else, please write again."
 ASK_HUMAN = "If you disagree, you can ask a person to look at it."
 WHAT = "Is this about a fee refund, a new card or a higher credit limit?"
 
@@ -94,13 +97,13 @@ def decide(
             tier, outcome, "ask_customer", reason, question, asks_for=thing, guess=guess
         )
     if tier == 1 and not request.otp_passed:
-        text = f"To {action(request, account)}, please enter the code we sent you."
+        text = f"To {action(request, account)}, please enter the code we sent you. {ONLY_THIS}"
         return _decision(tier, None, "ask_otp", reason, text)
     if outcome == "declined":
         return _decision(tier, outcome, "act", reason, f"{DECLINE[reason]} {ASK_HUMAN}")
     if tier == 0 and not request.confirmed:
         what = action(request, account)
-        return _decision(tier, None, "confirm", reason, f"{what[0].upper()}{what[1:]}?")
+        return _decision(tier, None, "confirm", reason, f"{what[0].upper()}{what[1:]}? {ONLY_THIS}")
     return _decision(tier, outcome, "act", reason, done(request, account))
 
 
@@ -113,8 +116,8 @@ def action(request: Request, account: Account) -> str:
 
 def done(request: Request, account: Account) -> str:
     if request.intent == "fee_refund":
-        return f"Done. The {_fee_text(_find(request, account))} has been refunded."
-    return "Done. A new card is on its way to the address on your account."
+        return f"Done. The {_fee_text(_find(request, account))} has been refunded. {WRITE_AGAIN}"
+    return f"Done. A new card is on its way to the address on your account. {WRITE_AGAIN}"
 
 
 def _likely(request: Request) -> str | None:
