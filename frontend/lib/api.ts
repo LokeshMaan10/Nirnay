@@ -9,6 +9,13 @@ const TIMEOUT_MS = 90_000;
 const UNAVAILABLE = "The service is unavailable right now. Please try again.";
 
 export type Customer = { id: number; label: string };
+export type Choice = {
+  name: string;
+  label: string;
+  needs_fee: boolean;
+  options: { value: string | number; label: string }[];
+};
+export type Chosen = Record<string, string | number | null>;
 export type Message = { id: number; role: "customer" | "assistant"; text: string };
 export type Button = { action: string; value: string; label: string };
 export type Card = {
@@ -119,8 +126,13 @@ async function request<T>(path: string, body?: unknown, token?: string): Promise
 
 export const getCustomers = () => request<Customer[]>("/customers");
 
-export const startSession = (customerId: number) =>
-  request<ChatSession>("/sessions", { customer_id: customerId });
+/** The form for an own customer. An older backend does not have it: then the list is empty. */
+export const getChoices = () => request<Choice[]>("/custom-choices").catch((): Choice[] => []);
+
+/** One of the demo customers, or an own one. */
+export type Who = { customer_id: number } | { custom: Chosen };
+
+export const startSession = (who: Who) => request<ChatSession>("/sessions", who);
 
 export const getSession = (sessionId: string) => request<ChatSession>(`/sessions/${sessionId}`);
 

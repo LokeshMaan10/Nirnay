@@ -13,6 +13,8 @@ from pydantic import (
     model_validator,
 )
 
+from app import custom
+
 
 def _no_nul(text: str) -> str:
     if "\x00" in text:
@@ -31,8 +33,51 @@ CustomerId = Annotated[int, Field(ge=1, le=2_147_483_647)]  # what the database 
 ShortText = Annotated[str, StringConstraints(max_length=40), AfterValidator(_no_nul)]
 
 
+class CustomCustomer(BaseModel):
+    """Only the choices of app/custom.py. There is no free text about a customer."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    credit_limit: int
+    status: str
+    fee: str
+    amount: int | None = None  # only with a fee
+    charged: int | None = None
+    refunded: int
+    address_changed: int
+    new_cards: int
+    money: str
+
+    @model_validator(mode="after")
+    def only_the_choices(self):
+        if problem := custom.problem(self.model_dump()):
+            raise ValueError(problem)
+        return self
+
+
 class SessionRequest(BaseModel):
-    customer_id: CustomerId
+    """One of the demo customers, or a customer that the visitor has built."""
+
+    customer_id: CustomerId | None = None
+    custom: CustomCustomer | None = None
+
+    @model_validator(mode="after")
+    def one_of_both(self):
+        if (self.customer_id is None) == (self.custom is None):
+            raise ValueError("Send a customer_id or a custom customer")
+        return self
+
+
+class OptionView(BaseModel):
+    value: str | int
+    label: str
+
+
+class ChoiceView(BaseModel):
+    name: str
+    label: str
+    needs_fee: bool
+    options: list[OptionView]  # the first one is the default
 
 
 class ButtonPress(BaseModel):

@@ -10,9 +10,8 @@ from sqlalchemy.orm import Session
 from app import facts, service
 from app.config import get_settings
 from app.engine import Account
-from app.models import AuditLog, Card, Customer, DemoSession, Message, ServiceRequest
+from app.models import AuditLog, Card, DemoSession, Message, ServiceRequest
 from app.money import indian, rewrite
-from app.profiles import PROFILES, full_label
 from app.schemas import (
     AuditView,
     CardView,
@@ -177,7 +176,6 @@ def detail(db: Session, request_id: int) -> ReviewDetail:
     session = db.get(DemoSession, request.session_id)
     card = db.scalar(select(Card).where(Card.session_id == session.id))
     account = service.read_account(db, card)
-    customer = db.get(Customer, session.customer_id)
     messages = db.scalars(
         select(Message)
         .where(Message.conversation_id == session.conversation_id)
@@ -191,7 +189,7 @@ def detail(db: Session, request_id: int) -> ReviewDetail:
     today = service.now().date()
     if is_open:
         shown = (
-            facts.summary(request, account, PROFILES.get(customer.profile), today),
+            facts.summary(request, account, service.profile_of(db, session), today),
             facts.checks(request, account, today),
         )
     else:
@@ -203,7 +201,7 @@ def detail(db: Session, request_id: int) -> ReviewDetail:
         id=request.id,
         title=title(request),
         why=why(request),
-        customer=full_label(customer.profile) if customer.profile in PROFILES else customer.label,
+        customer=service.customer_label(db, session),
         card=CardView(
             status=account.status.replace("_", " "),
             credit_limit=account.credit_limit,
@@ -279,7 +277,7 @@ def act(
         raise service.NotPossible("This action does not fit the request")
     # Saved with the decision: what the reviewer knew, before anything changes.
     today = service.now().date()
-    profile = PROFILES.get(db.get(Customer, session.customer_id).profile)
+    profile = service.profile_of(db, session)
     seen = {
         "summary": [line.model_dump() for line in facts.summary(request, account, profile, today)],
         "checks": [line.model_dump() for line in facts.checks(request, account, today)],

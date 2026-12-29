@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app import extract, otp, trust
+from app import custom, extract, otp, trust
 from app.config import get_settings
 from app.engine import NAMES, Account, Decision, Request, decide, policy
 from app.engine import Fee as EngineFee
@@ -29,7 +29,7 @@ from app.models import (
     ServiceRequest,
 )
 from app.money import indian
-from app.profiles import PROFILES
+from app.profiles import Profile
 from app.wishes import find_requests
 
 INDIA = timezone(timedelta(hours=5, minutes=30))
@@ -57,12 +57,18 @@ def now() -> datetime:
 # ---------- sessions ----------
 
 
-def start_session(db: Session, customer_id: int) -> uuid.UUID:
-    """Make a private copy of an invented demo customer."""
-    customer = db.get(Customer, customer_id)
-    if customer is None or customer.profile not in PROFILES:
+def start_session(
+    db: Session, customer_id: int | None = None, chosen: dict | None = None
+) -> uuid.UUID:
+    """Make a private copy of a demo customer, or a customer from the visitor's own choices."""
+    if chosen:
+        customer = db.scalar(select(Customer).where(Customer.profile == custom.KEY))
+    else:
+        customer = db.get(Customer, customer_id)
+    profile = custom.profile_of(customer.profile, chosen) if customer else None
+    if profile is None:
         raise NotFound
-    profile, today = PROFILES[customer.profile], now().date()
+    today = now().date()
 
     def ago(days: int | None) -> date | None:
         return None if days is None else today - timedelta(days=days)
@@ -70,7 +76,7 @@ def start_session(db: Session, customer_id: int) -> uuid.UUID:
     conversation = Conversation(customer_id=customer.id)
     db.add(conversation)
     db.flush()
-    session = DemoSession(customer_id=customer.id, conversation_id=conversation.id)
+    session = DemoSession(customer_id=customer.id, conversation_id=conversation.id, custom=chosen)
     db.add(session)
     db.flush()
     card = Card(
@@ -93,6 +99,15 @@ def start_session(db: Session, customer_id: int) -> uuid.UUID:
             )
         )
     return session.id
+
+
+def profile_of(db: Session, session: DemoSession) -> Profile | None:
+    return custom.profile_of(db.get(Customer, session.customer_id).profile, session.custom)
+
+
+def customer_label(db: Session, session: DemoSession) -> str:
+    customer = db.get(Customer, session.customer_id)
+    return custom.label_of(customer.profile, customer.label)
 
 
 def lock(db: Session, session_id: uuid.UUID) -> tuple[DemoSession, Card]:
@@ -557,8 +572,7 @@ def _to_human(
 
 def _risk(db: Session, session: DemoSession) -> dict | None:
     """For the reviewer: band and reasons. The exact probability is not kept anywhere."""
-    customer = db.get(Customer, session.customer_id)
-    profile = PROFILES.get(customer.profile)
+    profile = profile_of(db, session)
     if profile is None:
         return None
     result = risk_model.score(profile.risk)

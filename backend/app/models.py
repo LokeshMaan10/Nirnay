@@ -78,7 +78,7 @@ class Message(Base):
 
 
 class DemoSession(Base):
-    """One visitor's private copy of a demo customer. The id can't be guessed."""
+    """One visitor's private copy of a customer. The id can't be guessed."""
 
     __tablename__ = "demo_sessions"
 
@@ -87,6 +87,8 @@ class DemoSession(Base):
     )
     customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"))
     conversation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("conversations.id"), unique=True)
+    # The choices of a visitor who built a customer. Empty for the eight demo customers.
+    custom: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True
     )

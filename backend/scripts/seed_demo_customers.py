@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from sqlalchemy.dialects.postgresql import insert  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
+from app import custom  # noqa: E402
 from app.db import get_engine  # noqa: E402
 from app.models import Customer  # noqa: E402
 from app.profiles import PROFILES, full_label  # noqa: E402
@@ -20,8 +21,11 @@ from app.profiles import PROFILES, full_label  # noqa: E402
 def main() -> None:
     added = 0
     with Session(get_engine()) as session:
-        for key in PROFILES:
-            row = {"profile": key, "label": full_label(key), "is_placeholder": True}
+        labels = {key: full_label(key) for key in PROFILES}
+        # Sessions with a built customer need a row to point to. The page never lists it.
+        labels[custom.KEY] = custom.LABEL
+        for key, label in labels.items():
+            row = {"profile": key, "label": label, "is_placeholder": True}
             # If the profile exists already, only its label is brought up to date.
             result = session.scalar(
                 insert(Customer)
@@ -31,7 +35,7 @@ def main() -> None:
             )
             added += result is not None
         session.commit()
-    print(f"{added} invented demo customers are ready")
+    print(f"{added - 1} invented demo customers are ready, and a row for built ones")
 
 
 if __name__ == "__main__":

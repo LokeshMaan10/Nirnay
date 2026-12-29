@@ -51,6 +51,9 @@ Bank policy, version 1.1:
   so two clicks at the same moment can't refund twice.
 - **Every step is in an audit log** that the database itself refuses to change or delete.
 - **Private copies.** Each visitor gets their own copy of one of eight invented demo customers.
+- **Or build a customer.** A short form with fixed choices makes an own invented customer. The
+  amounts and days lie next to the limits of the policy, for example 500 and 501 rupees, so you can
+  see the result change. Nothing about a customer can be typed.
 
 **Protection of the public site is basic:** 30 messages a minute and 10 new chats an hour for
 each address, 500 new chats a day in total, and 5 wrong reviewer passwords a minute. The first

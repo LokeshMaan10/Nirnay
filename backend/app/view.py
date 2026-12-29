@@ -6,8 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import otp, service
-from app.models import Card, Customer, DemoSession, Message, ServiceRequest
-from app.profiles import PROFILES, full_label
+from app.models import Card, DemoSession, Message, ServiceRequest
 from app.schemas import (
     ButtonView,
     CardView,
@@ -36,7 +35,6 @@ def session_view(db: Session, session_id: uuid.UUID) -> SessionResponse:
     session = db.get(DemoSession, session_id)
     if session is None:
         raise service.NotFound
-    customer = db.get(Customer, session.customer_id)
     card = db.scalar(select(Card).where(Card.session_id == session_id))
     account = service.read_account(db, card)
     messages = db.scalars(
@@ -49,10 +47,9 @@ def session_view(db: Session, session_id: uuid.UUID) -> SessionResponse:
         .where(ServiceRequest.session_id == session_id)
         .order_by(ServiceRequest.id)
     ).all()
-    label = full_label(customer.profile) if customer.profile in PROFILES else customer.label
     return SessionResponse(
         session_id=session_id,
-        customer=label,
+        customer=service.customer_label(db, session),
         card=CardView(
             status=account.status.replace("_", " "),
             credit_limit=account.credit_limit,

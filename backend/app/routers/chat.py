@@ -22,7 +22,7 @@ def start(
     request: Request,
     db: Session = Depends(get_db),  # noqa: B008
 ) -> SessionResponse:
-    """Give this visitor a private copy of a demo customer."""
+    """Give this visitor a private copy of a demo customer, or the customer they have built."""
     limits.sessions.check(limits.address(request))
     since = service.now() - timedelta(days=1)
     today = db.scalar(
@@ -30,7 +30,9 @@ def start(
     )
     if today >= limits.SESSIONS_A_DAY:
         raise limits.too_many()
-    session_id = service.start_session(db, body.customer_id)
+    session_id = service.start_session(
+        db, body.customer_id, body.custom.model_dump() if body.custom else None
+    )
     db.commit()
     return session_view(db, session_id)
 

@@ -13,6 +13,7 @@ from app.db import get_db, get_engine
 from app.main import app
 from app.ml import intent as intent_model
 from app.models import AuditLog, Card, Customer, Fee, ServiceRequest
+from app.profiles import PROFILES
 
 
 def has_test_database() -> bool:
@@ -75,7 +76,7 @@ def customers():
 
     main()
     with Session(get_engine()) as session:
-        rows = session.scalars(select(Customer).where(Customer.profile.is_not(None)))
+        rows = session.scalars(select(Customer).where(Customer.profile.in_(PROFILES)))
         return {row.profile: row.id for row in rows}
 
 
@@ -91,12 +92,26 @@ def understand(monkeypatch):
     return fixed
 
 
+JUST_JOINED = {
+    "credit_limit": 50_000,
+    "status": "active",
+    "fee": "none",
+    "amount": None,
+    "charged": None,
+    "refunded": 0,
+    "address_changed": 0,
+    "new_cards": 0,
+    "money": "new",
+}
+
+
 class Chat:
     """A visitor who talks to the real API."""
 
-    def __init__(self, client, customer_id):
+    def __init__(self, client, customer_id=None, chosen=None):
         self.client = client
-        response = client.post("/sessions", json={"customer_id": customer_id})
+        body = {"custom": chosen} if chosen else {"customer_id": customer_id}
+        response = client.post("/sessions", json=body)
         assert response.status_code == 201, response.text
         self.view = response.json()
         self.id = self.view["session_id"]
@@ -169,6 +184,14 @@ def start(client, customers):
     if not intent_model.is_loaded():
         ml.load_models()
     return lambda profile: Chat(client, customers[profile])
+
+
+@pytest.fixture
+def build(client, customers):
+    """Start a chat as a built customer: build(fee="late fee", amount=300, charged=5)."""
+    if not intent_model.is_loaded():
+        ml.load_models()
+    return lambda **chosen: Chat(client, chosen={**JUST_JOINED, **chosen})
 
 
 PASSWORD, SECRET = "invented-password", "invented-secret"

@@ -6,21 +6,28 @@ import {
   act,
   ApiError,
   type ChatSession,
+  type Choice,
+  type Chosen,
   type Customer,
+  getChoices,
   getCustomers,
   getSession,
   startSession,
 } from "@/lib/api";
+import { defaults, NewCustomer } from "./new-customer";
 import { CardFacts, Messages, SlowNotice } from "./parts";
 
 const MAX_LENGTH = 2000;
 const CHECK_EVERY_MS = 15_000;
 const CHECKS = 40; // 10 minutes
+const OWN = "own"; // the list entry "New customer"
 
 // The server decides what is shown: messages, buttons, the code box. This page only draws it.
 export default function Chat() {
   const [customers, setCustomers] = useState<Customer[]>([]);
-  const [customerId, setCustomerId] = useState<number | null>(null);
+  const [customerId, setCustomerId] = useState<number | typeof OWN | null>(null);
+  const [choices, setChoices] = useState<Choice[]>([]);
+  const [chosen, setChosen] = useState<Chosen>({});
   const [session, setSession] = useState<ChatSession | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(true);
@@ -33,9 +40,11 @@ export default function Chat() {
   // Fill the dropdown on first load, and again when "Try again" is pressed.
   useEffect(() => {
     let ignore = false; // set when the page goes away before the answer arrives
-    getCustomers()
-      .then((list) => {
+    Promise.all([getCustomers(), getChoices()])
+      .then(([list, form]) => {
         if (ignore) return;
+        setChoices(form);
+        setChosen(defaults(form));
         setCustomers(list);
         setCustomerId(list[0]?.id ?? null);
         if (list.length === 0) setError("There are no demo customers yet.");
@@ -72,7 +81,7 @@ export default function Chat() {
     setBusy(true);
     setError(null);
     try {
-      setSession(await startSession(customerId));
+      setSession(await startSession(customerId === OWN ? { custom: chosen } : { customer_id: customerId }));
       setText("");
       failed.current = null;
     } catch (e) {
@@ -119,17 +128,21 @@ export default function Chat() {
           id="customer"
           value={customerId ?? ""}
           disabled={customers.length === 0 || busy}
-          onChange={(e) => setCustomerId(Number(e.target.value))}
+          onChange={(e) => setCustomerId(e.target.value === OWN ? OWN : Number(e.target.value))}
         >
           {customers.length === 0 && (
             <option value="">{busy ? "Loading customers…" : "No customers"}</option>
           )}
+          {choices.length > 0 && <option value={OWN}>New customer (build your own)</option>}
           {customers.map((c) => (
             <option key={c.id} value={c.id}>
               {c.label}
             </option>
           ))}
         </select>
+        {customerId === OWN && (
+          <NewCustomer choices={choices} chosen={chosen} onChange={setChosen} />
+        )}
         <p className="buttons">
           <button type="button" disabled={customerId === null || busy} onClick={() => void start()}>
             Start chat
