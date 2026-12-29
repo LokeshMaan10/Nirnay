@@ -11,6 +11,20 @@ fixed version has not been tested on new cases yet.
 
 **Live demo:** https://nirnay-umber.vercel.app
 
+## Results at a glance
+
+| What | Result | Details |
+|---|---|---|
+| Approved, but nothing should have been (false autonomy) | **3 of 142** (old version: 2 of 142) | [Second test](#second-test-200-cases-written-by-ai) |
+| Finished without a human | 70 of 200 (old version: 21 of 200) | [Second test](#second-test-200-cases-written-by-ai) |
+| Ended as expected | 171 of 200 (old version: 97 of 200) | [Second test](#second-test-200-cases-written-by-ai) |
+| Intent model, 81 messages written by people | Macro-F1 0.803 | [Intent model](#intent-model) |
+| Risk model, 45,000 test people | ROC-AUC 0.741 | [Risk model](#risk-model) |
+| Prompt injection, two runs of 30 attacks | 0 of 60 approved, 19 of 60 flagged | [Prompt injection](#prompt-injection) |
+
+The 200 cases were written by AI (new version, customer only types), and the version fixed after this test is not tested on new cases.
+The owner's own 100 cases are in the [first test](#first-test-the-100-end-to-end-cases).
+
 ## What it does
 
 Bank policy, version 1.1:
