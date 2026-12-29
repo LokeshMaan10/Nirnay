@@ -352,6 +352,131 @@ legend {
   font-weight: 600;
 }
 
+/* ---------- customer page: card beside the chat ---------- */
+
+.chat {
+  display: grid;
+  gap: var(--gap);
+}
+
+.chat > * {
+  min-width: 0;
+}
+
+.count {
+  margin: 0;
+}
+
+.count small {
+  display: block;
+  font-size: 12px;
+}
+
+.plastic {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--small) var(--gap);
+  padding: 14px var(--gap);
+  border-radius: var(--round);
+  background: var(--brand);
+  color: #fff;
+}
+
+.plastic > span:first-child {
+  text-transform: capitalize;
+}
+
+.fold {
+  width: 100%;
+  margin-top: 12px;
+}
+
+.folded {
+  display: none;
+}
+
+#fees {
+  margin-top: var(--gap);
+}
+
+.fees {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fees li {
+  padding: var(--small) 0;
+  border-top: 1px solid var(--line);
+}
+
+@media (min-width: 800px) {
+  .chat {
+    grid-template-columns: 300px 1fr;
+  }
+
+  .fold {
+    display: none;
+  }
+
+  .folded {
+    display: block;
+  }
+}
+
+.progress {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.progress li {
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--quiet);
+  font-size: 14px;
+}
+
+.progress .done {
+  border-color: var(--good);
+  background: var(--good-soft);
+  color: var(--good);
+}
+
+.progress .now,
+.progress .ended {
+  border-color: var(--ink);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.ending {
+  margin: var(--small) 0;
+  padding: 10px 14px;
+  border: 1px solid var(--edge);
+  border-radius: var(--round-small);
+}
+
+.ending.good {
+  border-color: var(--good);
+  background: var(--good-soft);
+  color: var(--good);
+}
+
 /* ---------- facts, rules, lists ---------- */
 
 .facts {

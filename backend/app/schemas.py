@@ -129,6 +129,24 @@ class PromptView(BaseModel):
     demo_sms: str | None = None  # the mock one-time code: this demo sends no real SMS
 
 
+class StepView(BaseModel):
+    label: str
+    state: Literal["done", "now", "todo", "missed", "ended"]  # only done has a tick
+
+
+class EndingView(BaseModel):
+    title: str  # Done, Refused, Stopped or Closed
+    text: str  # what Nirnay wrote at the end of this request
+
+
+class ChatsLeft(BaseModel):
+    """left is 0 and minutes is empty: the limit per day for everybody is reached."""
+
+    left: int
+    of: int
+    minutes: int | None  # until the next new chat is free, only when none is left
+
+
 class SessionResponse(BaseModel):
     session_id: uuid.UUID
     customer: str
@@ -136,6 +154,8 @@ class SessionResponse(BaseModel):
     messages: list[MessageView]
     prompt: PromptView | None
     waiting_for_person: list[str]
+    progress: list[StepView]  # of the newest request
+    ending: EndingView | None
 
 
 # ---------- reviewer page ----------

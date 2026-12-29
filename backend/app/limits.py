@@ -3,6 +3,7 @@
 This slows down a careless script. It is not real protection against an attack.
 """
 
+import math
 import time
 from collections import defaultdict, deque
 
@@ -25,7 +26,22 @@ class Limit:
         times = self.times[key]
         while times and now - times[0] >= self.seconds:
             times.popleft()
-        return len(times) >= self.count
+        return self.left(key) == 0
+
+    def _recent(self, key: str) -> list[float]:
+        """Only reads, so asking uses nothing up."""
+        now = time.monotonic()
+        return [t for t in list(self.times.get(key, ())) if now - t < self.seconds]
+
+    def left(self, key: str) -> int:
+        return max(0, self.count - len(self._recent(key)))
+
+    def next_free(self, key: str) -> int | None:
+        """Seconds until one is free again. None if one is free already."""
+        recent = self._recent(key)
+        if len(recent) < self.count:
+            return None
+        return math.ceil(recent[-self.count] + self.seconds - time.monotonic())
 
     def add(self, key: str) -> None:
         self.times[key].append(time.monotonic())

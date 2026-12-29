@@ -31,7 +31,14 @@ export type ChatSession = {
   messages: Message[];
   prompt: { kind: string; buttons: Button[]; demo_sms: string | null } | null;
   waiting_for_person: string[];
+  // Newer: a backend that was deployed earlier does not send these.
+  progress?: Step[];
+  ending?: { title: string; text: string } | null;
 };
+export type Step = { label: string; state: "done" | "now" | "todo" | "missed" | "ended" };
+
+/** minutes: until the next new chat is free. left 0 without minutes: full for today. */
+export type ChatsLeft = { left: number; of: number; minutes: number | null };
 
 export type QueueItem = {
   id: number;
@@ -128,6 +135,10 @@ export const getCustomers = () => request<Customer[]>("/customers");
 
 /** The form for an own customer. An older backend does not have it: then the list is empty. */
 export const getChoices = () => request<Choice[]>("/custom-choices").catch((): Choice[] => []);
+
+/** New chats for this visitor. null: not known, then the page says nothing about it. */
+export const getChatsLeft = () =>
+  request<ChatsLeft>("/chats-left").catch((): ChatsLeft | null => null);
 
 /** One of the demo customers, or an own one. */
 export type Who = { customer_id: number } | { custom: Chosen };

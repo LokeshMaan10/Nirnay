@@ -5,7 +5,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import otp, service
+from app import otp, progress, service
 from app.models import Card, DemoSession, Message, ServiceRequest
 from app.schemas import (
     ButtonView,
@@ -47,6 +47,7 @@ def session_view(db: Session, session_id: uuid.UUID) -> SessionResponse:
         .where(ServiceRequest.session_id == session_id)
         .order_by(ServiceRequest.id)
     ).all()
+    newest = requests[-1] if requests else None
     return SessionResponse(
         session_id=session_id,
         customer=service.customer_label(db, session),
@@ -61,6 +62,8 @@ def session_view(db: Session, session_id: uuid.UUID) -> SessionResponse:
         messages=[MessageView(id=m.id, role=m.role, text=m.text) for m in messages],
         prompt=_prompt(requests, account),
         waiting_for_person=[title(r) for r in requests if r.waiting_for == "human"],
+        progress=progress.steps(newest),
+        ending=progress.ending(db, session.conversation_id, newest),
     )
 
 

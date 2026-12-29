@@ -1,4 +1,5 @@
 import logging
+import math
 import uuid
 from datetime import timedelta
 
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session
 from app import limits, service
 from app.db import get_db
 from app.models import DemoSession
-from app.schemas import ChatRequest, SessionRequest, SessionResponse
+from app.schemas import ChatRequest, ChatsLeft, SessionRequest, SessionResponse
 from app.view import session_view
 
 router = APIRouter()
@@ -24,17 +25,34 @@ def start(
 ) -> SessionResponse:
     """Give this visitor a private copy of a demo customer, or the customer they have built."""
     limits.sessions.check(limits.address(request))
-    since = service.now() - timedelta(days=1)
-    today = db.scalar(
-        select(func.count()).select_from(DemoSession).where(DemoSession.created_at > since)
-    )
-    if today >= limits.SESSIONS_A_DAY:
+    if _left_today(db) == 0:
         raise limits.too_many()
     session_id = service.start_session(
         db, body.customer_id, body.custom.model_dump() if body.custom else None
     )
     db.commit()
     return session_view(db, session_id)
+
+
+def _left_today(db: Session) -> int:
+    """For everybody together."""
+    since = service.now() - timedelta(days=1)
+    started = db.scalar(
+        select(func.count()).select_from(DemoSession).where(DemoSession.created_at > since)
+    )
+    return max(0, limits.SESSIONS_A_DAY - started)
+
+
+@router.get("/chats-left", response_model=ChatsLeft)
+def chats_left(request: Request, db: Session = Depends(get_db)) -> ChatsLeft:  # noqa: B008
+    """New chats for this visitor's address. The address itself is not sent back."""
+    address, today = limits.address(request), _left_today(db)
+    seconds = limits.sessions.next_free(address) if today else None
+    return ChatsLeft(
+        left=min(limits.sessions.left(address), today),
+        of=limits.sessions.count,
+        minutes=math.ceil(seconds / 60) if seconds is not None else None,
+    )
 
 
 @router.get("/sessions/{session_id}", response_model=SessionResponse)

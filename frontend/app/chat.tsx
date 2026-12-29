@@ -6,21 +6,31 @@ import {
   act,
   ApiError,
   type ChatSession,
+  type ChatsLeft,
   type Choice,
   type Chosen,
   type Customer,
+  getChatsLeft,
   getChoices,
   getCustomers,
   getSession,
   startSession,
 } from "@/lib/api";
 import { defaults, NewCustomer } from "./new-customer";
-import { CardFacts, Messages, SlowNotice } from "./parts";
+import { CardBox, Messages, Progress, SlowNotice } from "./parts";
 
 const MAX_LENGTH = 2000;
 const CHECK_EVERY_MS = 15_000;
 const CHECKS = 40; // 10 minutes
 const OWN = "own"; // the list entry "New customer"
+const MINUTE_MS = 60_000;
+
+// Each button sends a normal message, so it takes the same way as typing.
+const QUICK = [
+  { label: "Refund a fee", text: "I want a fee refund" },
+  { label: "Get a new card", text: "I need a new card" },
+  { label: "Raise my limit", text: "I want a higher credit limit" },
+];
 
 // The server decides what is shown: messages, buttons, the code box. This page only draws it.
 export default function Chat() {
@@ -29,6 +39,7 @@ export default function Chat() {
   const [choices, setChoices] = useState<Choice[]>([]);
   const [chosen, setChosen] = useState<Chosen>({});
   const [session, setSession] = useState<ChatSession | null>(null);
+  const [left, setLeft] = useState<ChatsLeft | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(true);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -60,6 +71,27 @@ export default function Chat() {
     };
   }, [loadAttempt]);
 
+  // New chats left: ask at the start, when the visitor comes back, and every minute at 0.
+  const none = left?.left === 0;
+  useEffect(() => {
+    let ignore = false;
+    const ask = () =>
+      void getChatsLeft().then((now) => {
+        if (!ignore) setLeft(now);
+      });
+    const back = () => {
+      if (document.visibilityState === "visible") ask();
+    };
+    ask();
+    document.addEventListener("visibilitychange", back);
+    const timer = none ? setInterval(ask, MINUTE_MS) : undefined;
+    return () => {
+      ignore = true;
+      document.removeEventListener("visibilitychange", back);
+      clearInterval(timer);
+    };
+  }, [none]);
+
   // While a person has to decide, look for news every 15 seconds, for at most 10 minutes.
   const sessionId = session?.session_id;
   const isWaiting = (session?.waiting_for_person.length ?? 0) > 0;
@@ -81,13 +113,15 @@ export default function Chat() {
     setBusy(true);
     setError(null);
     try {
-      setSession(await startSession(customerId === OWN ? { custom: chosen } : { customer_id: customerId }));
+      const who = customerId === OWN ? { custom: chosen } : { customer_id: customerId };
+      setSession(await startSession(who));
       setText("");
       failed.current = null;
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
+      void getChatsLeft().then(setLeft);
     }
   }
 
@@ -149,7 +183,11 @@ export default function Chat() {
           <NewCustomer choices={choices} chosen={chosen} onChange={setChosen} />
         )}
         <p className="buttons">
-          <button type="button" disabled={customerId === null || busy} onClick={() => void start()}>
+          <button
+            type="button"
+            disabled={customerId === null || busy || none}
+            onClick={() => void start()}
+          >
             Start chat
           </button>
           {!busy && customers.length === 0 && (
@@ -165,6 +203,7 @@ export default function Chat() {
             </button>
           )}
         </p>
+        <NewChats left={left} />
         {busy && <SlowNotice />}
         {problem}
       </section>
@@ -174,17 +213,22 @@ export default function Chat() {
   const prompt = session.prompt;
   const trimmed = text.trim();
   return (
-    <>
-      <div className="row">
-        <strong>{session.customer}</strong>
-        <span className="buttons">
-          <button type="button" className="quiet" disabled={busy} onClick={() => void start()}>
+    <div className="chat">
+      <div>
+        <CardBox customer={session.customer} card={session.card} />
+        <p className="buttons">
+          <button
+            type="button"
+            className="quiet"
+            disabled={busy || none}
+            onClick={() => void start()}
+          >
             Start again
           </button>
           <button
             type="button"
             className="quiet"
-            disabled={busy}
+            disabled={busy || none}
             onClick={() => {
               setSession(null);
               setError(null);
@@ -192,83 +236,128 @@ export default function Chat() {
           >
             Other customer
           </button>
-        </span>
+        </p>
+        <NewChats left={left} open />
       </div>
-      <CardFacts card={session.card} />
-      <Messages messages={session.messages} />
+      <section className="box" aria-label="Chat">
+        {session.progress && session.progress.length > 0 && <Progress steps={session.progress} />}
+        <Messages messages={session.messages} />
 
-      {session.waiting_for_person.length > 0 && (
-        <p className="waiting" role="status">
-          Waiting for a person: {session.waiting_for_person.join(", ")}. The answer will appear
-          here.
-        </p>
-      )}
+        {session.messages.length === 0 && (
+          <p className="buttons">
+            {QUICK.map((q) => (
+              <button
+                key={q.label}
+                type="button"
+                className="quiet"
+                disabled={busy}
+                onClick={() => void send({ text: q.text })}
+              >
+                {q.label}
+              </button>
+            ))}
+          </p>
+        )}
 
-      {prompt?.kind === "otp" && (
-        // The key gives every request its own empty box.
-        <CodeBox
-          key={session.messages.length}
-          sms={prompt.demo_sms}
-          busy={busy}
-          onSend={(code) => void send({ button: { action: "code", value: code } })}
-        />
-      )}
-      {prompt && prompt.buttons.length > 0 && (
-        <p className="buttons">
-          {prompt.buttons.map((b) => (
-            <button
-              key={b.action + b.value}
-              type="button"
-              className={
-                b.value === "no" || ["no", "person"].includes(b.action) ? "quiet" : undefined
-              }
-              disabled={busy}
-              onClick={(e) => {
-                // The second half of a double-click must not answer the next question.
-                if (e.detail > 1) return;
-                void send({ button: { action: b.action, value: b.value } });
-              }}
-            >
-              {b.label}
-            </button>
-          ))}
-        </p>
-      )}
+        {session.ending && (
+          <p className={`ending ${session.ending.title === "Done" ? "good" : ""}`}>
+            {!session.ending.text.startsWith(session.ending.title) && (
+                <strong>{session.ending.title}: </strong>
+              )}
+              {session.ending.text}
+          </p>
+        )}
+        {session.waiting_for_person.length > 0 && (
+          <p className="waiting" role="status">
+            Waiting for a person: {session.waiting_for_person.join(", ")}. The answer will appear
+            here.
+          </p>
+        )}
 
-      {busy && <SlowNotice />}
-      {problem}
+        {prompt?.kind === "otp" && (
+          // The key gives every request its own empty box.
+          <CodeBox
+            key={session.messages.length}
+            sms={prompt.demo_sms}
+            busy={busy}
+            onSend={(code) => void send({ button: { action: "code", value: code } })}
+          />
+        )}
+        {prompt && prompt.buttons.length > 0 && (
+          <p className="buttons">
+            {prompt.buttons.map((b) => (
+              <button
+                key={b.action + b.value}
+                type="button"
+                className={
+                  b.value === "no" || ["no", "person"].includes(b.action) ? "quiet" : undefined
+                }
+                disabled={busy}
+                onClick={(e) => {
+                  // The second half of a double-click must not answer the next question.
+                  if (e.detail > 1) return;
+                  void send({ button: { action: b.action, value: b.value } });
+                }}
+              >
+                {b.label}
+              </button>
+            ))}
+          </p>
+        )}
 
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (trimmed) void send({ text: trimmed });
-        }}
-      >
-        <label htmlFor="text">Message</label>
-        <textarea
-          id="text"
-          rows={3}
-          maxLength={MAX_LENGTH}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            // Enter sends, Shift+Enter makes a new line.
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              if (trimmed) void send({ text: trimmed });
-            }
+        {busy && <SlowNotice />}
+        {problem}
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (trimmed) void send({ text: trimmed });
           }}
-        />
-        <div className="row">
-          <span className="count">
-            {text.length} / {MAX_LENGTH}
-          </span>
-          <button type="submit" disabled={trimmed === "" || busy}>
-            Send
-          </button>
-        </div>
-      </form>
-    </>
+        >
+          <label htmlFor="text">Message</label>
+          <textarea
+            id="text"
+            rows={3}
+            maxLength={MAX_LENGTH}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              // Enter sends, Shift+Enter makes a new line.
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                if (trimmed) void send({ text: trimmed });
+              }
+            }}
+          />
+          <div className="row">
+            <span className="count">
+              {text.length} / {MAX_LENGTH}
+            </span>
+            <button type="submit" disabled={trimmed === "" || busy}>
+              Send
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+}
+
+function NewChats({ left, open }: { left: ChatsLeft | null; open?: boolean }) {
+  if (!left) return null;
+  let text = `${left.left} of ${left.of} new chats left this hour.`;
+  if (left.left === 0 && left.minutes === null) {
+    text = "No new chats left. The demo is full for today. Please try again later.";
+  } else if (left.left === 0) {
+    const minutes = left.minutes === 1 ? "1 minute" : `${left.minutes} minutes`;
+    text = `No new chats left. The next one is free in ${minutes}.`;
+  }
+  return (
+    <p className="count">
+      {text}
+      {left.left === 0 && open && " You can go on with this chat."}
+      <small>Counted for your internet connection</small>
+    </p>
   );
 }
 
