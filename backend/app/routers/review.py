@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app import limits, review, service
 from app.db import get_db
 from app.models import ServiceRequest
-from app.schemas import LoginRequest, LoginResponse, QueueItem, ReviewAction, ReviewDetail
+from app.schemas import LoginRequest, LoginResponse, QueueItem, ReviewAction, ReviewDetail, Stats
 
 log = logging.getLogger("uvicorn.error")
 
@@ -44,6 +44,11 @@ def login(body: LoginRequest) -> LoginResponse:
 @router.get("/queue", response_model=list[QueueItem], dependencies=[Depends(signed_in)])
 def queue(db: Session = Depends(get_db)) -> list[QueueItem]:  # noqa: B008
     return review.queue(db)
+
+
+@router.get("/stats", response_model=Stats, dependencies=[Depends(signed_in)])
+def stats(db: Session = Depends(get_db)) -> Stats:  # noqa: B008
+    return review.stats(db)
 
 
 @router.get("/requests/{request_id}", response_model=ReviewDetail)

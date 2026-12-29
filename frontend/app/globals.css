@@ -278,8 +278,7 @@ legend {
 .slow,
 .error,
 .waiting,
-.sms,
-.risk {
+.sms {
   margin: var(--small) 0;
   padding: 10px 14px;
   border-radius: var(--round-small);
@@ -298,11 +297,6 @@ legend {
 
 .sms {
   border: 1px dashed var(--edge);
-  background: var(--box);
-}
-
-.risk {
-  border: 1px solid var(--line);
   background: var(--box);
 }
 
@@ -552,9 +546,67 @@ td {
 
 /* ---------- reviewer: queue beside the request ---------- */
 
+.counters {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  margin: 0 0 4px;
+}
+
+.counters > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.counters dt {
+  color: var(--quiet);
+  font-size: 14px;
+}
+
+.counters dd {
+  margin: 4px 0 0;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.change strong {
+  display: block;
+  font-size: 26px;
+  line-height: 1.2;
+}
+
+/* One neutral colour on purpose: red or green would be a hidden recommendation. */
+.bar {
+  display: block;
+  max-width: 260px;
+  height: 8px;
+  margin: 4px 0;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--line);
+}
+
+.bar span {
+  display: block;
+  height: 100%;
+  background: var(--quiet);
+}
+
 .columns {
   display: grid;
-  gap: 24px;
+  align-items: start;
+  gap: var(--gap);
+  margin-top: var(--gap);
+}
+
+.columns .box + .box {
+  margin-top: 12px;
+}
+
+.columns .box > :last-child {
+  margin-bottom: 0;
 }
 
 .columns > * {
@@ -591,6 +643,12 @@ button.item {
   color: inherit;
   font-weight: 400;
   text-align: left;
+}
+
+.item .tag {
+  align-self: flex-start;
+  margin-top: 4px;
+  border: 1px solid var(--line);
 }
 
 button.item:hover:not(:disabled),

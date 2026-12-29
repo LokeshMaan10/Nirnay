@@ -13,9 +13,10 @@ from app.engine import NAMES, Account, Fee, policy
 from app.models import AuditLog, ServiceRequest
 from app.money import indian
 from app.profiles import Profile
-from app.schemas import CheckView, DeclineReason, FactView, HistoryView
+from app.schemas import CheckView, DeclineReason, FactView, HistoryView, LimitChange
 from app.view import title
 
+CARDS_USED, PAYMENTS = "Share of card limits in use", "Payments"
 NOT_KNOWN = "not known"
 HISTORY_LENGTH = 10
 
@@ -98,7 +99,31 @@ def summary(
         lines = [*_about_limit(fields, account), *_about_money(profile), _bills(profile)]
     else:
         lines = []
-    return [FactView(label=label, value=value) for label, value in lines]
+    shares = _shares(profile)
+    return [FactView(label=label, value=value, share=shares.get(label)) for label, value in lines]
+
+
+def _shares(profile: Profile | None) -> dict[str, float | None]:
+    """Numbers from 0 to 1 for the bars beside two of the facts. Not known: no bar."""
+    if profile is None:
+        return {}
+    bills = profile.bills_on_time
+    return {
+        CARDS_USED: profile.risk.get("card_debt_to_limit"),
+        PAYMENTS: None if bills is None else bills / 12,
+    }
+
+
+def limit_change(lines: list[FactView]) -> LimitChange | None:
+    """The new limit in one line, from the facts, so it is also right for a finished request."""
+    values = {line.label: line.value for line in lines}
+    if "Difference" not in values:
+        return None  # no new limit is known
+    now = values["Limit now"].removesuffix(" rupees")
+    return LimitChange(
+        text=f"{now} → {values['Limit wanted']}",
+        times=values["Difference"].partition(" rupees, ")[2],
+    )
 
 
 def _about_fee(fields: dict, account: Account, today: date) -> list[tuple[str, str]]:
@@ -141,7 +166,7 @@ def _about_money(profile: Profile | None) -> list[tuple[str, str]]:
         ("Debt still owed", unknown_debt if debt is None else _rupees(debt)),
         ("Debt compared with a year's income", unknown_debt if share is None else f"{share:.0%}"),
         (
-            "Share of card limits in use",
+            CARDS_USED,
             unknown_cards if cards_used is None else f"{cards_used:.0%}",
         ),
     ]
@@ -149,9 +174,9 @@ def _about_money(profile: Profile | None) -> list[tuple[str, str]]:
 
 def _bills(profile: Profile | None) -> tuple[str, str]:
     if profile is None or profile.bills_on_time is None:
-        return "Payments", NOT_KNOWN
+        return PAYMENTS, NOT_KNOWN
     return (
-        "Payments",
+        PAYMENTS,
         f"{profile.bills_on_time} of the last 12 bills paid on time "
         "(invented; not used by the rules or the models)",
     )

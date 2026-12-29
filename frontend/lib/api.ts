@@ -47,9 +47,19 @@ export type QueueItem = {
   band: string | null;
   created_at: string;
   waiting_since?: string;
+  customer?: string;
 };
 
-export type Fact = { label: string; value: string };
+/** Activity on the demo site, not test results. */
+export type Stats = {
+  waiting: number;
+  oldest_waiting_since: string | null;
+  decided_by_person: number;
+  without_person: number; // of "handled"
+  handled: number;
+};
+
+export type Fact = { label: string; value: string; share?: number | null };
 export type Check = { state: "ok" | "person" | "against" | "unknown"; text: string };
 
 // The fields with a question mark are newer: a backend that was deployed earlier does not send them.
@@ -68,6 +78,7 @@ export type ReviewDetail = {
   is_limit_increase: boolean;
   risk: { band: string; raises: string[]; lowers: string[]; note: string | null } | null;
   support_line: string | null;
+  limit_change?: { text: string; times: string } | null;
   summary?: Fact[];
   checks?: Check[];
   to_check?: string[];
@@ -168,6 +179,10 @@ export async function login(password: string): Promise<string> {
 }
 
 export const getQueue = (token: string) => request<QueueItem[]>("/review/queue", undefined, token);
+
+/** null: an older backend, or no answer. Then the page leaves the counters out. */
+export const getStats = (token: string) =>
+  request<Stats>("/review/stats", undefined, token).catch((): Stats | null => null);
 
 export const getRequest = (token: string, id: number) =>
   request<ReviewDetail>(`/review/requests/${id}`, undefined, token);

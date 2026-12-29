@@ -174,14 +174,31 @@ class QueueItem(BaseModel):
     id: int
     title: str
     why: str
+    customer: str
     band: str | None
     created_at: datetime
     waiting_since: datetime
 
 
+class Stats(BaseModel):
+    """Activity on the demo site. These are not test results."""
+
+    waiting: int
+    oldest_waiting_since: datetime | None
+    decided_by_person: int
+    without_person: int  # of "handled"
+    handled: int
+
+
 class FactView(BaseModel):
     label: str
     value: str
+    share: float | None = None  # for a bar: 0.9 is 90%
+
+
+class LimitChange(BaseModel):
+    text: str  # 40,000 → 90,000 rupees
+    times: str  # 2.25 times as high
 
 
 class CheckView(BaseModel):
@@ -247,6 +264,7 @@ class ReviewDetail(BaseModel):
     action: str | None  # what "approve" would do
     obstacle: str | None  # why that is not possible any more
     buttons: list[str]  # approve and decline, or close, or nothing when it is finished
+    limit_change: LimitChange | None
     summary: list[FactView]  # for a finished request: as it was when the reviewer decided
     checks: list[CheckView]
     to_check: list[str]

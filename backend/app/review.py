@@ -3,14 +3,15 @@
 import hashlib
 import hmac
 import time
+from datetime import timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import facts, service
+from app import custom, facts, service
 from app.config import get_settings
 from app.engine import Account
-from app.models import AuditLog, Card, DemoSession, Message, ServiceRequest
+from app.models import AuditLog, Card, Customer, DemoSession, Message, ServiceRequest
 from app.money import indian, rewrite
 from app.schemas import (
     AuditView,
@@ -20,6 +21,7 @@ from app.schemas import (
     MessageView,
     QueueItem,
     ReviewDetail,
+    Stats,
 )
 from app.view import title
 
@@ -96,7 +98,12 @@ def _priority(request: ServiceRequest) -> tuple[int, int]:
 
 def queue(db: Session) -> list[QueueItem]:
     is_waiting = ServiceRequest.waiting_for == "human"
-    waiting = db.scalars(select(ServiceRequest).where(is_waiting))
+    waiting = db.execute(
+        select(ServiceRequest, Customer.profile, Customer.label)
+        .join(DemoSession, DemoSession.id == ServiceRequest.session_id)
+        .join(Customer, Customer.id == DemoSession.customer_id)
+        .where(is_waiting)
+    ).all()
     # A request can come to a person later, for example after an automatic decline.
     since = dict(
         db.execute(
@@ -111,12 +118,40 @@ def queue(db: Session) -> list[QueueItem]:
             id=request.id,
             title=title(request),
             why=why(request),
+            customer=custom.label_of(profile, label),
             band=risk["band"] if (risk := _risk(request)) else None,
             created_at=request.created_at,
             waiting_since=since.get(request.id, request.created_at),
         )
-        for request in sorted(waiting, key=_priority)
+        for request, profile, label in sorted(waiting, key=lambda row: _priority(row[0]))
     ]
+
+
+def stats(db: Session) -> Stats:
+    """Four counters. The first two describe the queue, the others the last 24 hours."""
+    waiting = [item.waiting_since for item in queue(db)]
+    since = service.now() - timedelta(days=1)
+    # Every reviewer has to write a note, also to close a request. So a note means a person.
+    by_person = ServiceRequest.review_note.is_not(None)
+    # Handled: finished, or waiting for a person. Left out are requests that the customer has
+    # stopped (cancelled) and those where the customer still has to answer.
+    finished = ServiceRequest.waiting_for.is_(None) & ServiceRequest.outcome.in_(
+        ("approved", "declined", "closed")
+    )
+    handled = finished | (ServiceRequest.waiting_for == "human")
+    alone = finished & ServiceRequest.outcome.in_(("approved", "declined")) & ~by_person
+    recent = ServiceRequest.created_at > since
+
+    def count(*conditions) -> int:
+        return db.scalar(select(func.count()).select_from(ServiceRequest).where(*conditions))
+
+    return Stats(
+        waiting=len(waiting),
+        oldest_waiting_since=min(waiting, default=None),
+        decided_by_person=count(by_person, ServiceRequest.finished_at > since),
+        without_person=count(recent, alone),
+        handled=count(recent, handled),
+    )
 
 
 def _risk(request: ServiceRequest) -> dict | None:
@@ -196,6 +231,10 @@ def detail(db: Session, request_id: int) -> ReviewDetail:
         shown = facts.saved(audit)  # as they were, or nothing for an old request
     summary, checks = shown or ([], [])
     risk = _risk(request)
+    is_limit = request.reason != "two_requests" and "limit_increase" in (
+        request.intent,
+        *request.fields["found"],
+    )
     buttons = [] if not is_open else ["approve", "decline"] if action else ["close"]
     return ReviewDetail(
         id=request.id,
@@ -216,6 +255,7 @@ def detail(db: Session, request_id: int) -> ReviewDetail:
         action=action,
         obstacle=_obstacle(db, request, account) if action and is_open else None,
         buttons=buttons,
+        limit_change=facts.limit_change(summary) if is_limit else None,
         summary=summary,
         checks=checks,
         to_check=facts.to_check(request, account, today, bool(action)) if is_open else [],
@@ -225,8 +265,7 @@ def detail(db: Session, request_id: int) -> ReviewDetail:
             for key, message in facts.decline_messages(request, account, today).items()
             if "decline" in buttons
         ],
-        is_limit_increase=request.reason != "two_requests"
-        and "limit_increase" in (request.intent, *request.fields["found"]),
+        is_limit_increase=is_limit,
         risk=risk,
         support_line=SUPPORT_LINE if risk else None,
         outcome=request.outcome,

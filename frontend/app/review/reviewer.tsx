@@ -1,14 +1,16 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   ApiError,
   getQueue,
   getRequest,
+  getStats,
   login,
   type QueueItem,
   review,
   type ReviewDetail,
+  type Stats,
   type Verdict,
 } from "@/lib/api";
 import { CardFacts, Messages, SlowNotice } from "../parts";
@@ -81,6 +83,7 @@ export default function Reviewer() {
 
 function Queue({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   const [items, setItems] = useState<QueueItem[] | null>(null);
+  const [stats, setStats] = useState<Stats | null>(null);
   const [loadedAt, setLoadedAt] = useState(0);
   const [open, setOpen] = useState<ReviewDetail | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -97,6 +100,9 @@ function Queue({ token, onSignOut }: { token: string; onSignOut: () => void }) {
       .catch((e: Error) => {
         if (!ignore) setError(e.message);
       });
+    void getStats(token).then((now) => {
+      if (!ignore) setStats(now);
+    });
     return () => {
       ignore = true;
     };
@@ -149,8 +155,9 @@ function Queue({ token, onSignOut }: { token: string; onSignOut: () => void }) {
           {error}
         </p>
       )}
+      {stats && <Counters stats={stats} now={loadedAt} />}
       <div className="columns">
-        <section aria-label="Queue">
+        <section className="box" aria-label="Queue">
           <h2>Queue ({items?.length ?? "…"})</h2>
           {items?.length === 0 && <p>Nothing is waiting.</p>}
           <ul className="queue">
@@ -163,12 +170,13 @@ function Queue({ token, onSignOut }: { token: string; onSignOut: () => void }) {
                 >
                   <strong>
                     #{item.id} {item.title}
-                    {item.band && ` · risk band ${item.band}`}
                   </strong>
-                  <span>{item.why}</span>
+                  {item.customer && <span>{item.customer}</span>}
+                  <span className="count">{item.why}</span>
                   <span className="count">
                     Waiting for {howLong(item.waiting_since ?? item.created_at, loadedAt)}
                   </span>
+                  {item.band && <span className="tag">Risk band {item.band}</span>}
                 </button>
               </li>
             ))}
@@ -208,55 +216,67 @@ function Detail(props: {
 
   return (
     <section aria-label="Request">
-      <h2 ref={headingRef} tabIndex={-1}>
-        #{request.id} {request.title}
-      </h2>
-      <p>
-        <strong>Why it is here:</strong> {request.why}
-      </p>
-      {!isOpen && (
-        <p className="waiting" role="status">
-          Finished: {request.outcome}
-          {checks.length > 0 && ". The facts and rules below are from the moment of the decision."}
+      <Box>
+        <h2 ref={headingRef} tabIndex={-1}>
+          #{request.id} {request.title}
+        </h2>
+        <p>{request.customer}</p>
+        {request.limit_change && (
+          <p className="change">
+            <strong>{request.limit_change.text}</strong> {request.limit_change.times}
+          </p>
+        )}
+        <p>
+          <strong>Why it is here:</strong> {request.why}
         </p>
-      )}
+        {!isOpen && (
+          <p className="waiting" role="status">
+            Finished: {request.outcome}
+            {checks.length > 0 && ". The facts and rules below are from the moment of the decision."}
+          </p>
+        )}
+      </Box>
 
-      <h3>{request.customer}</h3>
-      {summary.length > 0 ? (
-        <>
-          <dl className="facts summary">
-            {summary.map((fact) => (
-              <Fragment key={fact.label}>
-                <dt>{fact.label}</dt>
-                <dd>{fact.value}</dd>
-              </Fragment>
-            ))}
-          </dl>
-          <details>
-            <summary>Whole account today</summary>
-            {account}
-          </details>
-        </>
-      ) : (
-        account
-      )}
+      <Box title="Key facts">
+        {summary.length > 0 ? (
+          <>
+            <dl className="facts summary">
+              {summary.map((fact) => (
+                <Fragment key={fact.label}>
+                  <dt>{fact.label}</dt>
+                  <dd>
+                    {fact.value}
+                    {typeof fact.share === "number" && <Bar share={fact.share} />}
+                  </dd>
+                </Fragment>
+              ))}
+            </dl>
+            <details>
+              <summary>Whole account today</summary>
+              {account}
+            </details>
+          </>
+        ) : (
+          account
+        )}
+      </Box>
 
       {request.risk && (
-        <div className="risk">
-          <strong>Risk band: {request.risk.band}</strong>
+        <Box title={`Risk band: ${request.risk.band}`}>
           <p>{request.support_line}</p>
           <Reasons title="Raises the risk" items={request.risk.raises} />
           <Reasons title="Lowers the risk" items={request.risk.lowers} />
           {request.risk.note && <p>{request.risk.note}</p>}
-        </div>
+        </Box>
       )}
       {request.is_limit_increase && !request.risk && (
-        <p className="risk">The risk model is not available for this request.</p>
+        <Box title="Risk">
+          <p>The risk model is not available for this request.</p>
+        </Box>
       )}
 
       {checks.length > 0 && (
-        <>
-          <h3>The bank&apos;s rules</h3>
+        <Box title="The bank's rules">
           <ul className="checks">
             {checks.map((check) => (
               <li key={check.text}>
@@ -270,26 +290,25 @@ function Detail(props: {
               </li>
             ))}
           </ul>
-        </>
+        </Box>
       )}
 
       {to_check.length > 0 && (
-        <>
-          <h3>What to check</h3>
+        <Box title="What to check">
           <ul className="plain">
             {to_check.map((line) => (
               <li key={line}>{line}</li>
             ))}
           </ul>
-        </>
+        </Box>
       )}
 
-      <h3>Conversation</h3>
-      <Messages messages={request.messages} />
+      <Box title="Conversation">
+        <Messages messages={request.messages} />
+      </Box>
 
       {history.length > 0 && (
-        <>
-          <h3>Earlier requests in this chat</h3>
+        <Box title="Earlier requests in this chat">
           <ul className="plain">
             {history.map((item) => (
               <li key={item.id}>
@@ -297,15 +316,65 @@ function Detail(props: {
               </li>
             ))}
           </ul>
-        </>
+        </Box>
       )}
 
-      {isOpen && <Decide request={request} onDecide={props.onDecide} />}
+      {isOpen && (
+        <Box title="Your decision">
+          <Decide request={request} onDecide={props.onDecide} />
+        </Box>
+      )}
 
-      <details>
-        <summary>Audit log</summary>
-        <AuditTable rows={request.audit} />
-      </details>
+      <Box>
+        <details>
+          <summary>Audit log</summary>
+          <AuditTable rows={request.audit} />
+        </details>
+      </Box>
+    </section>
+  );
+}
+
+function Box({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <div className="box">
+      {title && <h3>{title}</h3>}
+      {children}
+    </div>
+  );
+}
+
+/** Only a picture of the number beside it. One colour, because red or green would be advice. */
+function Bar({ share }: { share: number }) {
+  return (
+    <span className="bar" aria-hidden="true">
+      <span style={{ width: `${Math.min(1, Math.max(0, share)) * 100}%` }} />
+    </span>
+  );
+}
+
+function Counters({ stats, now }: { stats: Stats; now: number }) {
+  const { oldest_waiting_since: oldest, without_person: alone, handled } = stats;
+  const counters = [
+    { label: "Waiting now", value: stats.waiting },
+    { label: "Longest wait", value: oldest ? howLong(oldest, now) : "nobody is waiting" },
+    { label: "Decided by a person, last 24 hours", value: stats.decided_by_person },
+    {
+      label: "Finished without a person, last 24 hours",
+      value: handled === 0 ? "none yet" : `${alone} of ${handled}`,
+    },
+  ];
+  return (
+    <section aria-label="Activity">
+      <dl className="counters">
+        {counters.map((c) => (
+          <div key={c.label} className="box">
+            <dt>{c.label}</dt>
+            <dd>{c.value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="count">Demo activity, not a test result.</p>
     </section>
   );
 }
@@ -340,7 +409,6 @@ function Decide(props: {
 
   return (
     <>
-      <h3>Your decision</h3>
       <p>
         <strong>Approving would:</strong>{" "}
         {request.action ?? "nothing. It is not clear what to do, so it can only be closed."}
