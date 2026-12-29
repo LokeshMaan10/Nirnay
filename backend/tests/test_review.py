@@ -161,10 +161,12 @@ def test_two_requests_show_both_and_can_only_be_closed(start, understand, review
     chat.say("someone stole my card details. Also raise my limit to 90,000")
     request_id = chat.requests[0].id
     item = next(i for i in reviewer.queue() if i["id"] == request_id)
-    assert item["title"] == "New card and Higher credit limit" and item["band"] == "High"
+    assert item["title"] == "New card and Higher credit limit" and item["band"] is None
     body = reviewer.open(request_id)
     assert body["why"] == "The customer asked for more than one thing."
-    assert body["buttons"] == ["close"] and body["risk"]["band"] == "High"
+    assert body["buttons"] == ["close"] and body["risk"] is None
+    assert body["support_line"] is None and body["is_limit_increase"] is False
+    assert chat.audit[-1].input["risk_band"] == "High"  # still in the audit log
     assert reviewer.act(request_id, "approve").status_code == 409
     assert reviewer.act(request_id, "close").status_code == 200
     view = chat.client.get(f"/sessions/{chat.id}").json()

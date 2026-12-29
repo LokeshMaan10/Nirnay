@@ -28,6 +28,7 @@ from app.models import (
     Message,
     ServiceRequest,
 )
+from app.money import indian
 from app.profiles import PROFILES
 from app.wishes import find_requests
 
@@ -348,7 +349,7 @@ def _button_label(account: Account, button: Button) -> str:
 
 
 def fee_label(fee: EngineFee) -> str:
-    return f"{fee.kind.capitalize()} of {fee.amount:,} rupees, {fee.charged_on:%d %b %Y}"
+    return f"{fee.kind.capitalize()} of {indian(fee.amount)} rupees, {fee.charged_on:%d %b %Y}"
 
 
 # ---------- deciding ----------

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.engine import NAMES, Account, Fee, policy
 from app.models import AuditLog, ServiceRequest
+from app.money import indian
 from app.profiles import Profile
 from app.schemas import CheckView, DeclineReason, FactView, HistoryView
 from app.view import title
@@ -38,7 +39,7 @@ CARD_REASONS = {
 
 
 def _rupees(amount: float) -> str:
-    return f"{amount:,.0f} rupees"
+    return f"{indian(amount)} rupees"
 
 
 def _day(day: date, today: date) -> str:
@@ -56,6 +57,17 @@ def _recent_cards(account: Account, today: date) -> int:
 
 def _find_fee(fields: dict, account: Account) -> Fee | None:
     return next((fee for fee in account.fees if fee.id == fields.get("fee_id")), None)
+
+
+def _is_too_old(fee: Fee, today: date) -> bool:
+    return (today - fee.charged_on).days > policy.FEE_MAX_AGE_DAYS
+
+
+def _other_refund(fee: Fee | None, account: Account, today: date) -> int | None:
+    """How many days ago another fee was refunded, if that still counts."""
+    days = [(today - f.refunded_on).days for f in account.fees if f.refunded_on and f is not fee]
+    latest = min(days, default=None)
+    return latest if latest is not None and latest <= policy.FEE_REFUND_WAIT_DAYS else None
 
 
 # ---------- the summary ----------
@@ -183,7 +195,7 @@ def _fee(fields: dict, account: Account, today: date) -> list[tuple[str, str]]:
         lines = [
             _amount(fee.amount),
             (
-                "ok" if age <= policy.FEE_MAX_AGE_DAYS else "against",
+                "against" if _is_too_old(fee, today) else "ok",
                 f"The fee is {age} days old (at most {policy.FEE_MAX_AGE_DAYS})",
             ),
             ("ok", "This fee was not refunded before")
@@ -191,10 +203,9 @@ def _fee(fields: dict, account: Account, today: date) -> list[tuple[str, str]]:
             else ("against", f"This fee was already refunded: {_day(fee.refunded_on, today)}"),
         ]
     wait = policy.FEE_REFUND_WAIT_DAYS
-    others = [f.refunded_on for f in account.fees if f.refunded_on and f is not fee]
-    last = max(others, default=None)
-    if last is not None and (today - last).days <= wait:
-        text = f"Another fee was refunded {_ago((today - last).days)} (one refund in {wait} days)"
+    days = _other_refund(fee, account, today)
+    if days is not None:
+        text = f"Another fee was refunded {_ago(days)} (one refund in {wait} days)"
         return [*lines, ("against", text)]
     return [*lines, ("ok", f"No other refund in the last {wait} days")]
 
@@ -202,13 +213,16 @@ def _fee(fields: dict, account: Account, today: date) -> list[tuple[str, str]]:
 def _amount(amount: int) -> tuple[str, str]:
     automatic, with_code = policy.FEE_AUTOMATIC_UP_TO, policy.FEE_OTP_UP_TO
     if amount > with_code:
-        return "person", f"The fee is {_rupees(amount)} (a person decides above {with_code:,})"
+        return (
+            "person",
+            f"The fee is {_rupees(amount)} (a person decides above {indian(with_code)})",
+        )
     if amount > automatic:
         return (
             "ok",
-            f"The fee is {_rupees(amount)} (up to {with_code:,} the policy asks for a code)",
+            f"The fee is {_rupees(amount)} (up to {indian(with_code)} the policy asks for a code)",
         )
-    return "ok", f"The fee is {_rupees(amount)} (up to {automatic:,} needs no code)"
+    return "ok", f"The fee is {_rupees(amount)} (up to {indian(automatic)} needs no code)"
 
 
 def _card(fields: dict, account: Account, today: date) -> list[tuple[str, str]]:
@@ -357,10 +371,17 @@ DECLINE_REASONS: dict[DeclineReason, tuple[tuple[str, ...], str]] = {
 }
 
 
-def decline_messages(intent: str) -> dict[str, str]:
-    """The reasons that fit this kind of request, each with the whole message."""
+def decline_messages(request: ServiceRequest, account: Account, today: date) -> dict[str, str]:
+    """The reasons that fit this request, each with the whole message.
+    Two of them are facts and are left out when they are not true, by the same calculation as
+    in the rules above. The others are the reviewer's own judgement."""
+    fee, untrue = _find_fee(request.fields, account), set()
+    if fee is None or not _is_too_old(fee, today):
+        untrue.add("fee_too_old")
+    if _other_refund(fee, account, today) is None:
+        untrue.add("fee_refund_used")
     return {
         key: f"{DECLINED} {text}"
         for key, (intents, text) in DECLINE_REASONS.items()
-        if intent in intents
+        if request.intent in intents and key not in untrue
     }

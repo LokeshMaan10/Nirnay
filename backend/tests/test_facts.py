@@ -60,6 +60,19 @@ RULE = {
 }
 
 
+def test_reasons_that_are_facts_agree_with_the_rules():
+    random = Random(5)
+    for _ in range(3_000):
+        account, wanted, _ = random_case(random)
+        item = request("fee_refund", **wanted)
+        reasons = facts.decline_messages(item, account, TODAY)
+        against = " ".join(
+            line.text for line in facts.checks(item, account, TODAY) if line.state == "against"
+        )
+        assert ("fee_too_old" in reasons) == ("days old" in against)
+        assert ("fee_refund_used" in reasons) == ("Another fee was refunded" in against)
+
+
 def random_case(random):
     def days(limit):  # often exactly on the limit, or one day next to it
         return random.choice([0, limit - 1, limit, limit + 1, random.randrange(800)])
@@ -174,8 +187,8 @@ def test_limit_summary():
         "Limit now": "40,000 rupees",
         "Limit wanted": "90,000 rupees",
         "Difference": "50,000 rupees, 2.25 times as high",
-        "Yearly income": "300,000 rupees",
-        "Debt still owed": "560,000 rupees",
+        "Yearly income": "3,00,000 rupees",
+        "Debt still owed": "5,60,000 rupees",
         "Debt compared with a year's income": "187%",
         "Share of card limits in use": "90%",
         "Payments": "8 of the last 12 bills paid on time "
@@ -302,7 +315,12 @@ def test_every_customer_and_request(start, understand, reviewer, profile, intent
     assert "bills" not in public and not any(word in public for word in MONEY)
 
     keys = {line["key"] for line in body["decline_reasons"]}
-    assert "other" in keys and keys == set(facts.decline_messages(intent))
+    expected = {key for key, (intents, _) in facts.DECLINE_REASONS.items() if intent in intents}
+    if profile != "old_fee":
+        expected.discard("fee_too_old")
+    if profile != "recent_refund":
+        expected.discard("fee_refund_used")
+    assert "other" in keys and keys == expected
 
 
 DECLINES = [
@@ -323,6 +341,8 @@ def test_the_customer_reads_the_reason_but_not_the_note(
     text,
 ):
     chat, request_id = to_person(start, understand, "large_fee", intent)
+    if key in ("fee_too_old", "fee_refund_used"):  # only offered when true
+        make_fees(chat, age=91, other_refund=1)
     [shown] = [
         r["message"] for r in reviewer.open(request_id)["decline_reasons"] if r["key"] == key
     ]
@@ -333,6 +353,49 @@ def test_the_customer_reads_the_reason_but_not_the_note(
     assert "xyzzy" not in view.text and "xyzzy" not in str(after["messages"])
     assert chat.audit[-1].input["decline_reason"] == key
     assert after["audit"][-1]["note"] == "xyzzy private"
+
+
+def make_fees(chat, age, other_refund=None):
+    """The fee of the customer is this old, and another one was refunded so many days ago."""
+    today = service.now().date()
+    with chat.change() as (card, fees):
+        fees[0].charged_on = today - timedelta(days=age)
+        if other_refund is not None:
+            day = today - timedelta(days=other_refund)
+            other = service.Fee(card_id=card.id, kind="late fee", amount=100)
+            other.charged_on = other.refunded_on = day
+            Session.object_session(card).add(other)
+
+
+@pytest_db
+@pytest.mark.parametrize(
+    ("key", "rule", "age", "other_refund", "is_true"),
+    [
+        ("fee_too_old", "days old (at most 90)", 89, None, False),
+        ("fee_too_old", "days old (at most 90)", 90, None, False),
+        ("fee_too_old", "days old (at most 90)", 91, None, True),
+        ("fee_refund_used", "Another fee was refunded", 12, None, False),
+        ("fee_refund_used", "Another fee was refunded", 12, 364, True),
+        ("fee_refund_used", "Another fee was refunded", 12, 365, True),
+        ("fee_refund_used", "Another fee was refunded", 12, 366, False),
+    ],
+)
+def test_an_untrue_reason_is_not_offered_and_refused(
+    start, understand, reviewer, key, rule, age, other_refund, is_true
+):
+    chat, request_id = to_person(start, understand, "large_fee", "fee_refund")
+    make_fees(chat, age, other_refund)
+    body = reviewer.open(request_id)
+    assert (key in [r["key"] for r in body["decline_reasons"]]) == is_true
+    against = [line["text"] for line in body["checks"] if line["state"] == "against"]
+    assert any(rule in text for text in against) == is_true  # the rules say the same
+
+    response = reviewer.act(request_id, "decline", decline_reason=key)
+    assert response.status_code == (200 if is_true else 422)
+    assert chat.requests[0].waiting_for == (None if is_true else "human")
+    if not is_true:
+        assert [row.actor for row in chat.audit].count("reviewer") == 0
+        assert reviewer.act(request_id, "decline", decline_reason="other").status_code == 200
 
 
 @pytest_db

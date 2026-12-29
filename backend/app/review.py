@@ -11,6 +11,7 @@ from app import facts, service
 from app.config import get_settings
 from app.engine import Account
 from app.models import AuditLog, Card, Customer, DemoSession, Message, ServiceRequest
+from app.money import indian, rewrite
 from app.profiles import PROFILES, full_label
 from app.schemas import (
     AuditView,
@@ -111,12 +112,20 @@ def queue(db: Session) -> list[QueueItem]:
             id=request.id,
             title=title(request),
             why=why(request),
-            band=request.risk["band"] if request.risk else None,
+            band=risk["band"] if (risk := _risk(request)) else None,
             created_at=request.created_at,
             waiting_since=since.get(request.id, request.created_at),
         )
         for request in sorted(waiting, key=_priority)
     ]
+
+
+def _risk(request: ServiceRequest) -> dict | None:
+    """What the page shows. Two requests can only be closed, so nobody needs the risk there."""
+    if request.risk is None or request.reason == "two_requests":
+        return None
+    sentences = {name: [rewrite(s) for s in request.risk[name]] for name in ("raises", "lowers")}
+    return {**request.risk, **sentences}
 
 
 def why(request: ServiceRequest) -> str:
@@ -137,7 +146,7 @@ def _action(request: ServiceRequest, account: Account) -> str | None:
     if request.intent == "card_replacement" and fields.get("card_reason"):
         return f"Send a new card (reason: {fields['card_reason']})"
     if request.intent == "limit_increase" and fields.get("requested_limit"):
-        return f"Set the credit limit to {fields['requested_limit']:,} rupees"
+        return f"Set the credit limit to {indian(fields['requested_limit'])} rupees"
     return None
 
 
@@ -188,6 +197,7 @@ def detail(db: Session, request_id: int) -> ReviewDetail:
     else:
         shown = facts.saved(audit)  # as they were, or nothing for an old request
     summary, checks = shown or ([], [])
+    risk = _risk(request)
     buttons = [] if not is_open else ["approve", "decline"] if action else ["close"]
     return ReviewDetail(
         id=request.id,
@@ -214,12 +224,13 @@ def detail(db: Session, request_id: int) -> ReviewDetail:
         history=facts.history(db, request) if shown else [],
         decline_reasons=[
             DeclineView(key=key, message=message)
-            for key, message in facts.decline_messages(request.intent).items()
+            for key, message in facts.decline_messages(request, account, today).items()
             if "decline" in buttons
         ],
-        is_limit_increase="limit_increase" in (request.intent, *request.fields["found"]),
-        risk=request.risk,
-        support_line=SUPPORT_LINE if request.risk else None,
+        is_limit_increase=request.reason != "two_requests"
+        and "limit_increase" in (request.intent, *request.fields["found"]),
+        risk=risk,
+        support_line=SUPPORT_LINE if risk else None,
         outcome=request.outcome,
         audit=[
             AuditView(
@@ -247,7 +258,7 @@ DONE = {
 
 
 class WrongReason(Exception):
-    """This reason to decline does not fit this kind of request."""
+    """This reason to decline does not fit this request, or is not true."""
 
 
 def act(
@@ -280,7 +291,7 @@ def act(
         message = f"A person approved your request. {DONE[request.intent]} {service.DEMO_NOTE}"
         outcome = "approved"
     elif action == "decline":
-        reasons = facts.decline_messages(request.intent)
+        reasons = facts.decline_messages(request, account, today)
         if decline_reason not in reasons:
             raise WrongReason
         message, outcome = reasons[decline_reason], "declined"

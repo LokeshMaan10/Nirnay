@@ -11,6 +11,7 @@ from datetime import date
 
 from app.engine import policy
 from app.engine.types import NO_SUCH_FEE, Account, Decision, Fee, Request, Risk
+from app.money import indian
 
 INTENTS = ("fee_refund", "card_replacement", "limit_increase", "other")
 STATUSES = ("active", "frozen", "fraud_review")
@@ -141,7 +142,7 @@ def _find(request: Request, account: Account) -> Fee | None:
 
 
 def _fee_text(fee: Fee) -> str:
-    return f"{fee.kind} of {fee.amount:,} rupees"
+    return f"{fee.kind} of {indian(fee.amount)} rupees"
 
 
 def _policy(request: Request, account: Account, today: date) -> tuple[int, str, str]:
