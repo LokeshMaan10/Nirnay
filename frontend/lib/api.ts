@@ -32,8 +32,13 @@ export type QueueItem = {
   why: string;
   band: string | null;
   created_at: string;
+  waiting_since?: string;
 };
 
+export type Fact = { label: string; value: string };
+export type Check = { state: "ok" | "person" | "against" | "unknown"; text: string };
+
+// The fields with a question mark are newer: a backend that was deployed earlier does not send them.
 export type ReviewDetail = {
   id: number;
   title: string;
@@ -49,6 +54,11 @@ export type ReviewDetail = {
   is_limit_increase: boolean;
   risk: { band: string; raises: string[]; lowers: string[]; note: string | null } | null;
   support_line: string | null;
+  summary?: Fact[];
+  checks?: Check[];
+  to_check?: string[];
+  history?: { id: number; title: string; outcome: string; created_at: string }[];
+  decline_reasons?: { key: string; message: string }[];
   outcome: string | null;
   audit: {
     created_at: string;
@@ -139,5 +149,8 @@ export const getQueue = (token: string) => request<QueueItem[]>("/review/queue",
 export const getRequest = (token: string, id: number) =>
   request<ReviewDetail>(`/review/requests/${id}`, undefined, token);
 
-export const review = (token: string, id: number, action: string, note: string) =>
-  request<ReviewDetail>(`/review/requests/${id}`, { action, note }, token);
+/** What the reviewer decides. The note stays private, the reason to decline is for the customer. */
+export type Verdict = { action: string; note: string; decline_reason?: string };
+
+export const review = (token: string, id: number, verdict: Verdict) =>
+  request<ReviewDetail>(`/review/requests/${id}`, verdict, token);

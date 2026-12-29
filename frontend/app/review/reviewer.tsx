@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import {
   ApiError,
   getQueue,
@@ -9,11 +9,26 @@ import {
   type QueueItem,
   review,
   type ReviewDetail,
+  type Verdict,
 } from "@/lib/api";
 import { CardFacts, Messages, SlowNotice } from "../parts";
 
 const when = (time: string) =>
   new Date(time).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+
+// The start of every message about a decline. Not repeated in the list of reasons.
+const DECLINED = "A person looked at your request and declined it. ";
+
+function howLong(since: string, now: number) {
+  const minutes = Math.max(0, Math.floor((now - new Date(since).getTime()) / 60_000));
+  const [count, unit] =
+    minutes < 60
+      ? [minutes, "minute"]
+      : minutes < 48 * 60
+        ? [Math.floor(minutes / 60), "hour"]
+        : [Math.floor(minutes / (24 * 60)), "day"];
+  return `${count} ${unit}${count === 1 ? "" : "s"}`;
+}
 
 // The token is only kept in memory: reloading the page means signing in again.
 export default function Reviewer() {
@@ -64,6 +79,7 @@ export default function Reviewer() {
 
 function Queue({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   const [items, setItems] = useState<QueueItem[] | null>(null);
+  const [loadedAt, setLoadedAt] = useState(0);
   const [open, setOpen] = useState<ReviewDetail | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -72,7 +88,9 @@ function Queue({ token, onSignOut }: { token: string; onSignOut: () => void }) {
     let ignore = false;
     getQueue(token)
       .then((list) => {
-        if (!ignore) setItems(list);
+        if (ignore) return;
+        setItems(list);
+        setLoadedAt(Date.now());
       })
       .catch((e: Error) => {
         if (!ignore) setError(e.message);
@@ -96,11 +114,11 @@ function Queue({ token, onSignOut }: { token: string; onSignOut: () => void }) {
     }
   }
 
-  async function decide(action: string, note: string) {
+  async function decide(verdict: Verdict) {
     if (!open) return;
     setError(null);
     try {
-      setOpen(await review(token, open.id, action, note));
+      setOpen(await review(token, open.id, verdict));
     } catch (e) {
       fail(e);
       if (e instanceof ApiError && e.status === 409) void getRequest(token, open.id).then(setOpen, fail);
@@ -146,7 +164,9 @@ function Queue({ token, onSignOut }: { token: string; onSignOut: () => void }) {
                     {item.band && ` · risk band ${item.band}`}
                   </strong>
                   <span>{item.why}</span>
-                  <span className="count">{when(item.created_at)}</span>
+                  <span className="count">
+                    Waiting for {howLong(item.waiting_since ?? item.created_at, loadedAt)}
+                  </span>
                 </button>
               </li>
             ))}
@@ -161,21 +181,63 @@ function Queue({ token, onSignOut }: { token: string; onSignOut: () => void }) {
 
 function Detail(props: {
   request: ReviewDetail;
-  onDecide: (action: string, note: string) => Promise<void>;
+  onDecide: (verdict: Verdict) => Promise<void>;
 }) {
   const { request } = props;
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const labels = { approve: "Approve", decline: "Decline", close: "Close with this note" };
+  const { summary = [], checks = [], to_check = [], history = [] } = request;
+  const isOpen = request.buttons.length > 0;
+
+  // Go to the request when it is opened and again when it is finished: on a phone it is below
+  // the queue, and with a keyboard the pressed button is gone.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => headingRef.current?.focus(), [isOpen]);
+
+  const account = (
+    <>
+      <CardFacts card={request.card} />
+      <dl className="facts">
+        <dt>Address changed</dt>
+        <dd>{request.address_changed_on ?? "never"}</dd>
+        <dt>Earlier new cards</dt>
+        <dd>{request.replaced_on.join(", ") || "none"}</dd>
+      </dl>
+    </>
+  );
 
   return (
     <section aria-label="Request">
-      <h2>
+      <h2 ref={headingRef} tabIndex={-1}>
         #{request.id} {request.title}
       </h2>
       <p>
         <strong>Why it is here:</strong> {request.why}
       </p>
+      {!isOpen && (
+        <p className="waiting" role="status">
+          Finished: {request.outcome}
+          {checks.length > 0 && ". The facts and rules below are from the moment of the decision."}
+        </p>
+      )}
+
+      <h3>{request.customer}</h3>
+      {summary.length > 0 ? (
+        <>
+          <dl className="facts summary">
+            {summary.map((fact) => (
+              <Fragment key={fact.label}>
+                <dt>{fact.label}</dt>
+                <dd>{fact.value}</dd>
+              </Fragment>
+            ))}
+          </dl>
+          <details>
+            <summary>Whole account today</summary>
+            {account}
+          </details>
+        </>
+      ) : (
+        account
+      )}
 
       {request.risk && (
         <div className="risk">
@@ -190,88 +252,197 @@ function Detail(props: {
         <p className="risk">The risk model is not available for this request.</p>
       )}
 
-      <h3>{request.customer}</h3>
-      <CardFacts card={request.card} />
-      <dl className="facts">
-        <dt>Address changed</dt>
-        <dd>{request.address_changed_on ?? "never"}</dd>
-        <dt>Earlier new cards</dt>
-        <dd>{request.replaced_on.join(", ") || "none"}</dd>
-      </dl>
+      {checks.length > 0 && (
+        <>
+          <h3>The bank&apos;s rules</h3>
+          <ul className="checks">
+            {checks.map((check) => (
+              <li key={check.text}>
+                <span className={`state ${check.state}`}>
+                  <span aria-hidden="true">{STATES[check.state].sign}</span>{" "}
+                  {STATES[check.state].words}
+                </span>
+                <span>{check.text}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {to_check.length > 0 && (
+        <>
+          <h3>What to check</h3>
+          <ul className="plain">
+            {to_check.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      <h3>Conversation</h3>
       <Messages messages={request.messages} />
 
-      {request.buttons.length > 0 ? (
+      {history.length > 0 && (
         <>
-          <p>
-            <strong>Approving would:</strong>{" "}
-            {request.action ?? "nothing. It is not clear what to do, so it can only be closed."}
-          </p>
-          {request.obstacle && <p className="error">{request.obstacle}. Please decline.</p>}
-          <label htmlFor="note">Note (required, only for the bank)</label>
-          <textarea
-            id="note"
-            rows={2}
-            maxLength={2000}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-          />
+          <h3>Earlier requests in this chat</h3>
+          <ul className="plain">
+            {history.map((item) => (
+              <li key={item.id}>
+                #{item.id} {item.title}: {item.outcome}, {when(item.created_at)}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {isOpen && <Decide request={request} onDecide={props.onDecide} />}
+
+      <details>
+        <summary>Audit log</summary>
+        <AuditTable rows={request.audit} />
+      </details>
+    </section>
+  );
+}
+
+const STATES = {
+  ok: { sign: "✓", words: "Rule met" },
+  person: { sign: "!", words: "Needs a person" },
+  against: { sign: "✕", words: "Policy says no" },
+  unknown: { sign: "?", words: "Can't be checked" },
+};
+
+function Decide(props: {
+  request: ReviewDetail;
+  onDecide: (verdict: Verdict) => Promise<void>;
+}) {
+  const { request } = props;
+  const reasons = request.decline_reasons ?? [];
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [declining, setDeclining] = useState(false);
+  const [reason, setReason] = useState<string | null>(null); // nothing is chosen beforehand
+  const reasonsRef = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => reasonsRef.current?.focus(), [declining]); // the pressed button is gone
+  const message = reasons.find((r) => r.key === reason)?.message;
+  const labels = { approve: "Approve", decline: "Decline", close: "Close with this note" };
+
+  async function send(action: string, declineReason?: string) {
+    setBusy(true);
+    await props.onDecide({ action, note: note.trim(), decline_reason: declineReason });
+    setBusy(false);
+  }
+
+  return (
+    <>
+      <h3>Your decision</h3>
+      <p>
+        <strong>Approving would:</strong>{" "}
+        {request.action ?? "nothing. It is not clear what to do, so it can only be closed."}
+      </p>
+      {request.obstacle && <p className="error">Approving is not possible: {request.obstacle}.</p>}
+      <label htmlFor="note">Note (required, only for the bank)</label>
+      <textarea
+        id="note"
+        rows={2}
+        maxLength={2000}
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+      />
+      {declining ? (
+        <fieldset ref={reasonsRef} tabIndex={-1}>
+          <legend>Why do you decline? The customer reads this.</legend>
+          {reasons.map((r) => (
+            <label key={r.key} className="choice">
+              <input
+                type="radio"
+                name="reason"
+                value={r.key}
+                checked={reason === r.key}
+                onChange={() => setReason(r.key)}
+              />
+              {r.message.replace(DECLINED, "")}
+            </label>
+          ))}
+          {reason === "other" && <p>Please explain the reason in the note.</p>}
+          {message && (
+            <p className="sms" aria-live="polite">
+              <strong>The customer will read:</strong> {message}
+            </p>
+          )}
           <p className="buttons">
-            {request.buttons.map((action) => (
+            <button
+              type="button"
+              disabled={busy || !note.trim() || !reason}
+              onClick={() => void send("decline", reason ?? undefined)}
+            >
+              Decline and send this message
+            </button>
+            <button type="button" className="quiet" onClick={() => setDeclining(false)}>
+              Back
+            </button>
+          </p>
+        </fieldset>
+      ) : (
+        <p className="buttons">
+          {request.buttons.map((action) => {
+            const asksReason = action === "decline" && reasons.length > 0;
+            return (
               <button
                 key={action}
                 type="button"
-                className={action === "approve" ? undefined : "quiet"}
+                className="quiet"
                 disabled={
-                  busy || !note.trim() || (action === "approve" && request.obstacle !== null)
+                  busy ||
+                  (!asksReason && !note.trim()) ||
+                  (action === "approve" && request.obstacle !== null)
                 }
-                onClick={async () => {
-                  setBusy(true);
-                  await props.onDecide(action, note.trim());
-                  setBusy(false);
-                }}
+                onClick={() => (asksReason ? setDeclining(true) : void send(action))}
               >
                 {labels[action]}
               </button>
-            ))}
-          </p>
-        </>
-      ) : (
-        <p className="waiting">Finished: {request.outcome}</p>
+            );
+          })}
+        </p>
       )}
+    </>
+  );
+}
 
-      <h3>Audit log</h3>
-      <div className="scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>Time</th>
-              <th>Who</th>
-              <th>Tier</th>
-              <th>Outcome</th>
-              <th>Next step</th>
-              <th>Reason</th>
-              <th>Note</th>
+function AuditTable({ rows }: { rows: ReviewDetail["audit"] }) {
+  return (
+    <div className="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Who</th>
+            <th>Tier</th>
+            <th>Outcome</th>
+            <th>Next step</th>
+            <th>Reason</th>
+            <th>Note</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, i) => (
+            <tr key={i}>
+              <td>{when(row.created_at)}</td>
+              <td>{row.actor}</td>
+              <td>{row.tier}</td>
+              <td>{row.outcome ?? "open"}</td>
+              <td>{row.next_step}</td>
+              <td>
+                {row.reason}
+                {row.trust_reason && ` (${row.trust_reason})`}
+              </td>
+              <td>{row.note}</td>
             </tr>
-          </thead>
-          <tbody>
-            {request.audit.map((row, i) => (
-              <tr key={i}>
-                <td>{when(row.created_at)}</td>
-                <td>{row.actor}</td>
-                <td>{row.tier}</td>
-                <td>{row.outcome ?? "open"}</td>
-                <td>{row.next_step}</td>
-                <td>
-                  {row.reason}
-                  {row.trust_reason && ` (${row.trust_reason})`}
-                </td>
-                <td>{row.note}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </section>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

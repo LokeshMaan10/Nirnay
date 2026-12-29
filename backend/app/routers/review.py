@@ -63,8 +63,13 @@ def act(
     db: Session = Depends(get_db),  # noqa: B008
 ) -> ReviewDetail:
     try:
-        review.act(db, _in_range(request_id), body.action, body.note)
+        review.act(db, _in_range(request_id), body.action, body.note, body.decline_reason)
         db.commit()
+    except review.WrongReason:
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "This reason does not fit the request"
+        ) from None
     except (service.NotFound, service.NotPossible):
         db.rollback()
         raise

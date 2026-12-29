@@ -111,6 +111,43 @@ class QueueItem(BaseModel):
     why: str
     band: str | None
     created_at: datetime
+    waiting_since: datetime
+
+
+class FactView(BaseModel):
+    label: str
+    value: str
+
+
+class CheckView(BaseModel):
+    """One rule of the bank with the real values."""
+
+    state: Literal["ok", "person", "against", "unknown"]
+    text: str
+
+
+class HistoryView(BaseModel):
+    id: int
+    title: str
+    outcome: str
+    created_at: datetime
+
+
+DeclineReason = Literal[
+    "fee_correct",
+    "fee_too_old",
+    "fee_refund_used",
+    "card_not_needed",
+    "not_confirmed",
+    "limit_income",
+    "limit_recent",
+    "other",
+]
+
+
+class DeclineView(BaseModel):
+    key: DeclineReason
+    message: str  # exactly what the customer will read
 
 
 class RiskView(BaseModel):
@@ -145,6 +182,11 @@ class ReviewDetail(BaseModel):
     action: str | None  # what "approve" would do
     obstacle: str | None  # why that is not possible any more
     buttons: list[str]  # approve and decline, or close, or nothing when it is finished
+    summary: list[FactView]  # for a finished request: as it was when the reviewer decided
+    checks: list[CheckView]
+    to_check: list[str]
+    history: list[HistoryView]
+    decline_reasons: list[DeclineView]
     is_limit_increase: bool
     risk: RiskView | None
     support_line: str | None
@@ -154,7 +196,14 @@ class ReviewDetail(BaseModel):
 
 class ReviewAction(BaseModel):
     action: Literal["approve", "decline", "close"]
-    note: MessageText
+    note: MessageText  # private, never shown to the customer
+    decline_reason: DeclineReason | None = None
+
+    @model_validator(mode="after")
+    def _reason_only_with_decline(self):
+        if (self.action == "decline") != (self.decline_reason is not None):
+            raise ValueError("A reason is needed to decline, and only then")
+        return self
 
 
 class CustomerResponse(BaseModel):

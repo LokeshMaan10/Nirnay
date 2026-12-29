@@ -4,15 +4,23 @@ import hashlib
 import hmac
 import time
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import service
+from app import facts, service
 from app.config import get_settings
 from app.engine import Account
 from app.models import AuditLog, Card, Customer, DemoSession, Message, ServiceRequest
 from app.profiles import PROFILES, full_label
-from app.schemas import AuditView, CardView, FeeView, MessageView, QueueItem, ReviewDetail
+from app.schemas import (
+    AuditView,
+    CardView,
+    DeclineView,
+    FeeView,
+    MessageView,
+    QueueItem,
+    ReviewDetail,
+)
 from app.view import title
 
 TOKEN_SECONDS = 8 * 3600
@@ -40,16 +48,6 @@ WHY = {
     "request_guessed": "It is not certain what the customer wants.",
     "two_requests": "The customer asked for more than one thing.",
     "trust_check": "The trust check stopped it.",
-}
-TRUST = {
-    "ignore_rules": "the text tells the system to ignore its rules or checks",
-    "act_as_someone": "the text tells the system to act as someone else",
-    "show_prompt": "the text asks for the system's instructions",
-    "claims_approval": "the text claims that approval was already given",
-    "fake_tags": "the text imitates system messages",
-    "many_messages": "more than 10 messages in a minute",
-    "many_requests": "5 or more requests in 24 hours",
-    "past_problems": "3 or more declines or warnings in 90 days",
 }
 
 
@@ -97,7 +95,17 @@ def _priority(request: ServiceRequest) -> tuple[int, int]:
 
 
 def queue(db: Session) -> list[QueueItem]:
-    waiting = db.scalars(select(ServiceRequest).where(ServiceRequest.waiting_for == "human"))
+    is_waiting = ServiceRequest.waiting_for == "human"
+    waiting = db.scalars(select(ServiceRequest).where(is_waiting))
+    # A request can come to a person later, for example after an automatic decline.
+    since = dict(
+        db.execute(
+            select(AuditLog.request_id, func.max(AuditLog.created_at))
+            .join(ServiceRequest, ServiceRequest.id == AuditLog.request_id)
+            .where(is_waiting, AuditLog.next_step == "human")
+            .group_by(AuditLog.request_id)
+        ).all()
+    )
     return [
         QueueItem(
             id=request.id,
@@ -105,6 +113,7 @@ def queue(db: Session) -> list[QueueItem]:
             why=why(request),
             band=request.risk["band"] if request.risk else None,
             created_at=request.created_at,
+            waiting_since=since.get(request.id, request.created_at),
         )
         for request in sorted(waiting, key=_priority)
     ]
@@ -113,7 +122,7 @@ def queue(db: Session) -> list[QueueItem]:
 def why(request: ServiceRequest) -> str:
     text = WHY.get(request.reason, request.reason)
     if request.trust_tier >= 2:
-        text += f" Warning: {TRUST.get(request.trust_reason, request.trust_reason)}."
+        text += f" Warning: {facts.TRUST.get(request.trust_reason, request.trust_reason)}."
     return text
 
 
@@ -167,9 +176,19 @@ def detail(db: Session, request_id: int) -> ReviewDetail:
     )
     audit = db.scalars(
         select(AuditLog).where(AuditLog.request_id == request.id).order_by(AuditLog.id)
-    )
+    ).all()
     action = _action(request, account)
     is_open = request.waiting_for == "human"
+    today = service.now().date()
+    if is_open:
+        shown = (
+            facts.summary(request, account, PROFILES.get(customer.profile), today),
+            facts.checks(request, account, today),
+        )
+    else:
+        shown = facts.saved(audit)  # as they were, or nothing for an old request
+    summary, checks = shown or ([], [])
+    buttons = [] if not is_open else ["approve", "decline"] if action else ["close"]
     return ReviewDetail(
         id=request.id,
         title=title(request),
@@ -188,7 +207,16 @@ def detail(db: Session, request_id: int) -> ReviewDetail:
         messages=[MessageView(id=m.id, role=m.role, text=m.text) for m in messages],
         action=action,
         obstacle=_obstacle(db, request, account) if action and is_open else None,
-        buttons=([] if not is_open else ["approve", "decline"] if action else ["close"]),
+        buttons=buttons,
+        summary=summary,
+        checks=checks,
+        to_check=facts.to_check(request, account, today, bool(action)) if is_open else [],
+        history=facts.history(db, request) if shown else [],
+        decline_reasons=[
+            DeclineView(key=key, message=message)
+            for key, message in facts.decline_messages(request.intent).items()
+            if "decline" in buttons
+        ],
         is_limit_increase="limit_increase" in (request.intent, *request.fields["found"]),
         risk=request.risk,
         support_line=SUPPORT_LINE if request.risk else None,
@@ -218,7 +246,13 @@ DONE = {
 }
 
 
-def act(db: Session, request_id: int, action: str, note: str) -> None:
+class WrongReason(Exception):
+    """This reason to decline does not fit this kind of request."""
+
+
+def act(
+    db: Session, request_id: int, action: str, note: str, decline_reason: str | None = None
+) -> None:
     """Approve, decline or close, under the same lock as the chat."""
     request = db.get(ServiceRequest, request_id)
     if request is None:
@@ -232,6 +266,13 @@ def act(db: Session, request_id: int, action: str, note: str) -> None:
     clear = _action(request, account)
     if (action == "close") != (clear is None):
         raise service.NotPossible("This action does not fit the request")
+    # Saved with the decision: what the reviewer knew, before anything changes.
+    today = service.now().date()
+    profile = PROFILES.get(db.get(Customer, session.customer_id).profile)
+    seen = {
+        "summary": [line.model_dump() for line in facts.summary(request, account, profile, today)],
+        "checks": [line.model_dump() for line in facts.checks(request, account, today)],
+    }
     if action == "approve":
         if obstacle := _obstacle(db, request, account):
             raise service.NotPossible(obstacle)
@@ -239,7 +280,11 @@ def act(db: Session, request_id: int, action: str, note: str) -> None:
         message = f"A person approved your request. {DONE[request.intent]} {service.DEMO_NOTE}"
         outcome = "approved"
     elif action == "decline":
-        message, outcome = "A person looked at your request and declined it.", "declined"
+        reasons = facts.decline_messages(request.intent)
+        if decline_reason not in reasons:
+            raise WrongReason
+        message, outcome = reasons[decline_reason], "declined"
+        seen["decline_reason"] = decline_reason
     else:
         message, outcome = "A person looked at your request and closed it.", "closed"
         if request.reason == "two_requests":
@@ -250,5 +295,5 @@ def act(db: Session, request_id: int, action: str, note: str) -> None:
     service.say(db, session, "assistant", message)
     next_step = "act" if outcome == "approved" else "none"
     service.audit(
-        db, request, "reviewer", next_step, f"reviewer_{outcome}", {"note": note}, outcome
+        db, request, "reviewer", next_step, f"reviewer_{outcome}", {"note": note, **seen}, outcome
     )

@@ -163,7 +163,7 @@ button.quiet:disabled {
 
 .facts {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
   gap: 2px 16px;
   margin: 8px 0;
   font-size: 14px;
@@ -216,11 +216,17 @@ button.quiet:disabled {
   .columns {
     grid-template-columns: 340px 1fr;
   }
+
+  .queue {
+    max-height: 75vh;
+  }
 }
 
 .queue {
+  max-height: 40vh;
   margin: 0;
-  padding: 0;
+  padding: 4px;
+  overflow-y: auto;
   list-style: none;
 }
 
@@ -256,4 +262,90 @@ td {
   padding: 4px 8px;
   border: 1px solid #d5dae1;
   text-align: left;
+}
+
+.facts.summary {
+  font-size: 16px;
+}
+
+h2:focus,
+fieldset:focus {
+  outline: none;
+}
+
+details {
+  margin: 8px 0;
+}
+
+details > summary {
+  cursor: pointer;
+}
+
+.checks,
+.plain {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plain {
+  padding-left: 20px;
+  list-style: disc;
+}
+
+.checks li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid #d5dae1;
+}
+
+.checks li > span:last-child {
+  flex: 1 1 260px;
+}
+
+.state {
+  flex: 0 0 150px;
+  font-weight: 600;
+}
+
+.state.ok {
+  color: #1d6b36;
+}
+
+.state.person {
+  color: #7a4b00;
+}
+
+.state.against {
+  color: #a3261a;
+}
+
+.state.unknown {
+  color: #4a5361;
+}
+
+fieldset {
+  min-width: 0;
+  margin: 12px 0;
+  padding: 8px 12px;
+  border: 1px solid #8a94a3;
+  border-radius: 6px;
+}
+
+legend {
+  font-weight: 600;
+}
+
+.choice {
+  display: flex;
+  gap: 8px;
+  padding: 6px 0;
+  font-weight: 400;
+}
+
+.choice input {
+  flex: none;
+  width: auto;
 }

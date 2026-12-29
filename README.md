@@ -47,6 +47,9 @@ two are counted in memory, so a restart clears them. This does not stop a real a
 - **Backend** (`backend/`): a FastAPI service with the chat, the decision engine, the trust
   check and the reviewer's API, on Postgres.
 - **Pages** (`frontend/`): a Next.js chat page, and a reviewer page at `/review`.
+  The reviewer sees the facts of the request, the bank's rules with the real values, and what
+  approving would do, but no recommendation. A declined customer gets a reason from a fixed list;
+  the reviewer's own note stays private. Income and debt are shown only for limit increases.
 - **Data analysis** (`analysis/`): what is linked to loan default in the Home
   Credit data, in two notebooks: [SQL queries](analysis/01_sql.ipynb) and
   [EDA with two hypothesis tests](analysis/02_eda.ipynb).

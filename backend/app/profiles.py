@@ -24,6 +24,7 @@ class Profile:
     credit_limit: int = 50_000
     address_changed_days_ago: int | None = None
     replaced_days_ago: tuple[int, ...] = ()
+    bills_on_time: int | None = None  # of the last 12; only shown to the reviewer
 
 
 def risk_inputs(
@@ -173,35 +174,42 @@ NEW_TO_CREDIT = risk_inputs(external=(0.48,), income=420_000, years_employed=1.5
 
 # The key is saved in the database. Changing a label is fine, changing a key is not.
 PROFILES = {
-    "small_fee": Profile("a small late fee", LOW, (DemoFee("late fee", 300, 12),)),
+    "small_fee": Profile(
+        "a small late fee", LOW, (DemoFee("late fee", 300, 12),), bills_on_time=11
+    ),
     "medium_fee": Profile(
         "a foreign transaction fee",
         MEDIUM,
         (DemoFee("foreign transaction fee", 1_200, 20),),
         credit_limit=80_000,
+        bills_on_time=12,
     ),
     "large_fee": Profile(
         "a large annual fee",
         LOW,
         (DemoFee("annual fee", 4_500, 30),),
         credit_limit=200_000,
+        bills_on_time=12,
     ),
     "two_fees": Profile(
         "two different fees",
         NEW_TO_CREDIT,
         (DemoFee("late fee", 300, 8), DemoFee("cash withdrawal fee", 450, 25)),
         credit_limit=30_000,
+        bills_on_time=11,
     ),
     "old_fee": Profile(
         "an old fee, two new cards this year",
         MEDIUM,
         (DemoFee("late fee", 400, 120),),
         replaced_days_ago=(40, 200),
+        bills_on_time=11,
     ),
     "recent_refund": Profile(
         "a fee refunded two months ago",
         MEDIUM,
         (DemoFee("late fee", 350, 10), DemoFee("cash withdrawal fee", 250, 100, 60)),
+        bills_on_time=10,
     ),
     "new_address": Profile(
         "a new address, many loans",
@@ -209,8 +217,11 @@ PROFILES = {
         (DemoFee("over-limit fee", 500, 15),),
         credit_limit=40_000,
         address_changed_days_ago=10,
+        bills_on_time=8,
     ),
-    "frozen": Profile("a frozen card", HIGH, (DemoFee("late fee", 300, 5),), status="frozen"),
+    "frozen": Profile(
+        "a frozen card", HIGH, (DemoFee("late fee", 300, 5),), status="frozen", bills_on_time=8
+    ),
 }
 
 

@@ -9,15 +9,7 @@ from sqlalchemy.orm import Session
 from app import limits, review, service
 from app.config import get_settings
 from app.db import get_engine
-
-PASSWORD, SECRET = "invented-password", "invented-secret"
-
-
-@pytest.fixture
-def on(monkeypatch):
-    monkeypatch.setattr(get_settings(), "reviewer_password", PASSWORD)
-    monkeypatch.setattr(get_settings(), "session_secret", SECRET)
-
+from tests.conftest import PASSWORD
 
 # ---------- signing in, no database needed ----------
 
@@ -62,28 +54,6 @@ def test_five_wrong_passwords_a_minute(client_without_db, on, monkeypatch):
 
 
 # ---------- real database ----------
-
-
-class Reviewer:
-    def __init__(self, client):
-        self.client = client
-        self.headers = {"Authorization": f"Bearer {review.make_token()}"}
-
-    def queue(self):
-        return self.client.get("/review/queue", headers=self.headers).json()
-
-    def open(self, request_id):
-        return self.client.get(f"/review/requests/{request_id}", headers=self.headers).json()
-
-    def act(self, request_id, action, note="checked"):
-        body = {"action": action, "note": note}
-        url = f"/review/requests/{request_id}"
-        return self.client.post(url, json=body, headers=self.headers)
-
-
-@pytest.fixture
-def reviewer(client, on):
-    return Reviewer(client)
 
 
 @pytest.mark.db
@@ -160,7 +130,8 @@ def test_declining_changes_nothing_and_is_final(start, understand, reviewer):
     chat = start("large_fee")
     chat.say("refund my annual fee")
     request_id = chat.requests[0].id
-    assert reviewer.act(request_id, "decline").json()["outcome"] == "declined"
+    declined = reviewer.act(request_id, "decline", decline_reason="fee_correct").json()
+    assert declined["outcome"] == "declined"
     assert chat.fees[0].refunded_on is None
     view = chat.client.get(f"/sessions/{chat.id}").json()
     assert view["prompt"] is None  # a person has decided: no second "Ask a person"
@@ -221,7 +192,7 @@ def test_approving_checks_that_it_is_still_possible(start, understand, reviewer)
     assert reviewer.act(first, "approve").status_code == 200
     assert reviewer.open(second)["obstacle"] == "This fee has already been refunded"
     assert reviewer.act(second, "approve").status_code == 409
-    assert reviewer.act(second, "decline").status_code == 200
+    assert reviewer.act(second, "decline", decline_reason="other").status_code == 200
 
     understand("card_replacement")
     chat = start("new_address")

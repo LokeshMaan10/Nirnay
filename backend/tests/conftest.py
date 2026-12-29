@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import limits, ml
+from app import limits, ml, review
 from app.config import get_settings
 from app.db import get_db, get_engine
 from app.main import app
@@ -169,3 +169,34 @@ def start(client, customers):
     if not intent_model.is_loaded():
         ml.load_models()
     return lambda profile: Chat(client, customers[profile])
+
+
+PASSWORD, SECRET = "invented-password", "invented-secret"
+
+
+@pytest.fixture
+def on(monkeypatch):
+    monkeypatch.setattr(get_settings(), "reviewer_password", PASSWORD)
+    monkeypatch.setattr(get_settings(), "session_secret", SECRET)
+
+
+class Reviewer:
+    def __init__(self, client):
+        self.client = client
+        self.headers = {"Authorization": f"Bearer {review.make_token()}"}
+
+    def queue(self):
+        return self.client.get("/review/queue", headers=self.headers).json()
+
+    def open(self, request_id):
+        return self.client.get(f"/review/requests/{request_id}", headers=self.headers).json()
+
+    def act(self, request_id, action, note="checked", decline_reason=None):
+        body = {"action": action, "note": note, "decline_reason": decline_reason}
+        url = f"/review/requests/{request_id}"
+        return self.client.post(url, json=body, headers=self.headers)
+
+
+@pytest.fixture
+def reviewer(client, on):
+    return Reviewer(client)
