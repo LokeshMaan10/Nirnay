@@ -11,6 +11,7 @@ tasks/
 .venv/
 .venv-data/
 .venv-analysis/
+.venv-deep/
 .ipynb_checkpoints/
 __pycache__/
 *.pyc

@@ -1,0 +1,130 @@
+{
+ "tries": [
+  {
+   "model": "distilbert/distilbert-base-uncased",
+   "rate": 2e-05,
+   "epochs": 1,
+   "macro_f1": 0.9192366038447187
+  },
+  {
+   "model": "distilbert/distilbert-base-uncased",
+   "rate": 2e-05,
+   "epochs": 2,
+   "macro_f1": 0.963632451502745
+  },
+  {
+   "model": "distilbert/distilbert-base-uncased",
+   "rate": 2e-05,
+   "epochs": 3,
+   "macro_f1": 0.9695640641577732
+  },
+  {
+   "model": "distilbert/distilbert-base-uncased",
+   "rate": 2e-05,
+   "epochs": 4,
+   "macro_f1": 0.968211602331675
+  },
+  {
+   "model": "distilbert/distilbert-base-uncased",
+   "rate": 2e-05,
+   "epochs": 5,
+   "macro_f1": 0.975464471801025
+  },
+  {
+   "model": "distilbert/distilbert-base-uncased",
+   "rate": 5e-05,
+   "epochs": 1,
+   "macro_f1": 0.9368221085207697
+  },
+  {
+   "model": "distilbert/distilbert-base-uncased",
+   "rate": 5e-05,
+   "epochs": 2,
+   "macro_f1": 0.9586774206887863
+  },
+  {
+   "model": "distilbert/distilbert-base-uncased",
+   "rate": 5e-05,
+   "epochs": 3,
+   "macro_f1": 0.9792718103888096
+  },
+  {
+   "model": "distilbert/distilbert-base-uncased",
+   "rate": 5e-05,
+   "epochs": 4,
+   "macro_f1": 0.9750886102843552
+  },
+  {
+   "model": "distilbert/distilbert-base-uncased",
+   "rate": 5e-05,
+   "epochs": 5,
+   "macro_f1": 0.9781891236426229
+  },
+  {
+   "model": "distilbert/distilbert-base-multilingual-cased",
+   "rate": 2e-05,
+   "epochs": 1,
+   "macro_f1": 0.8953750678908574
+  },
+  {
+   "model": "distilbert/distilbert-base-multilingual-cased",
+   "rate": 2e-05,
+   "epochs": 2,
+   "macro_f1": 0.9436961950371863
+  },
+  {
+   "model": "distilbert/distilbert-base-multilingual-cased",
+   "rate": 2e-05,
+   "epochs": 3,
+   "macro_f1": 0.9494145240097567
+  },
+  {
+   "model": "distilbert/distilbert-base-multilingual-cased",
+   "rate": 2e-05,
+   "epochs": 4,
+   "macro_f1": 0.9508059398395533
+  },
+  {
+   "model": "distilbert/distilbert-base-multilingual-cased",
+   "rate": 2e-05,
+   "epochs": 5,
+   "macro_f1": 0.9508399726100918
+  },
+  {
+   "model": "distilbert/distilbert-base-multilingual-cased",
+   "rate": 5e-05,
+   "epochs": 1,
+   "macro_f1": 0.9135082890856278
+  },
+  {
+   "model": "distilbert/distilbert-base-multilingual-cased",
+   "rate": 5e-05,
+   "epochs": 2,
+   "macro_f1": 0.9370218826395464
+  },
+  {
+   "model": "distilbert/distilbert-base-multilingual-cased",
+   "rate": 5e-05,
+   "epochs": 3,
+   "macro_f1": 0.9479467329189645
+  },
+  {
+   "model": "distilbert/distilbert-base-multilingual-cased",
+   "rate": 5e-05,
+   "epochs": 4,
+   "macro_f1": 0.9559341893668838
+  },
+  {
+   "model": "distilbert/distilbert-base-multilingual-cased",
+   "rate": 5e-05,
+   "epochs": 5,
+   "macro_f1": 0.9599515143438959
+  }
+ ],
+ "chosen": {
+  "model": "distilbert/distilbert-base-uncased",
+  "rate": 5e-05,
+  "epochs": 3,
+  "macro_f1": 0.9792718103888096
+ }
+}

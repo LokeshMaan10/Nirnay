@@ -1,0 +1,12 @@
+{
+ "version 1": {
+  "file_mb": 0.3,
+  "ms_per_message": 2.02,
+  "peak_mb": 157
+ },
+ "distilbert": {
+  "file_mb": 268.6,
+  "ms_per_message": 62.85,
+  "peak_mb": 649
+ }
+}

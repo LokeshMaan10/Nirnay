@@ -193,6 +193,27 @@ python risk/explain.py                           # reasons for one made-up custo
 python risk/test_explain.py                      # tests for the reasons
 ```
 
+## Deep models, compared offline
+
+Would a deep model be clearly better? Scripts and results are in `deep/`. **Neither goes live.** The rules were written before
+training. All test sets had been used before, so this compares models and is not a fresh test.
+
+**DistilBERT for the intent** (macro-F1, 95% range of the paired difference):
+
+| | Live model | DistilBERT | Difference |
+|---|---|---|---|
+| **81 messages by people (main)** | 0.803 | 0.766 | -0.038 (-0.173 to +0.102) |
+| 69 messages by AI | 0.725 | 0.741 | +0.016 (-0.097 to +0.128) |
+| 120 messages by AI | 0.605 | 0.710 | +0.105 (+0.018 to +0.196) |
+| 8,150 public messages | 0.749 | 0.827 | +0.077 (+0.047 to +0.106) |
+
+It is better on public data, but not clearly better on messages by people. Two other random starts reached 0.840 and 0.839 there,
+so luck matters. It is also too sure of itself: 9 of its 43 accepted requests were wrong, against 3 of 33. It needed 649 MB of memory
+and 63 ms per message on a laptop processor (live model: 157 MB and 2 ms). The free server has 512 MB.
+
+**A small PyTorch network for the risk** (ROC-AUC, 45,000 people): 0.737, against 0.741 for LightGBM (difference -0.0033, -0.0062 to
+-0.0003) and 0.734 for logistic regression with the same weights.
+
 ## Tests
 
 ```bash
