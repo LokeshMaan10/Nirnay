@@ -624,3 +624,11 @@ def test_a_limit_without_the_word_raise_is_not_lost(start, understand):
     assert chat.prompt is None and "a fee refund and a higher credit limit" in chat.reply
     assert chat.steps == [("system", "human", "escalated", "two_requests")]
     assert chat.requests[0].fields["requested_limit"] == 90_000
+
+
+@pytest.mark.parametrize("intent", ["fee_refund", "limit_increase", "other"])
+def test_a_very_long_row_of_digits_is_answered(start, understand, intent):
+    understand(intent)
+    response = start("small_fee").post(text="9" * 2000)
+    assert response.status_code == 200
+    assert response.json()["messages"][-1]["text"]

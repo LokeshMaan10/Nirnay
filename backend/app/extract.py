@@ -3,6 +3,7 @@
 If something is not clear, the answer is None and Nirnay asks. It never guesses between two.
 """
 
+import math
 import re
 from collections.abc import Sequence
 from datetime import date, timedelta
@@ -45,6 +46,8 @@ def amounts(text: str) -> list[tuple[int, bool, int, int]]:
             continue  # "my card ending 1234"
         value = float(match["number"].replace(",", "") + (match["decimals"] or ""))
         value *= UNITS[match["unit"].lower()] if match["unit"] else 1
+        if not math.isfinite(value):
+            continue  # hundreds of digits in a row: too big for a number, so not an amount
         if round(value, 6) != int(round(value, 6)):
             continue  # 99.50 rupees: our ledger only has whole rupees
         marked = bool(match["money"] or match["after"] or match["unit"])

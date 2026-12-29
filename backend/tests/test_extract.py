@@ -199,3 +199,12 @@ def test_yes_and_no_must_be_the_whole_message():
         "ji mat",
     ):
         assert not is_yes(text) and not is_no(text), text
+
+
+@pytest.mark.parametrize("digits", [400, 2000])
+def test_a_very_long_row_of_digits_is_no_amount(digits):
+    long = "9" * digits
+    assert amounts(long) == amounts(f"{long} crore") == []
+    assert [found[0] for found in amounts(f"{long} and 300 rupees")] == [300]
+    assert find_limit([long], 50_000, answering=True) is None
+    assert find_fee([long], FEES, TODAY) is None
