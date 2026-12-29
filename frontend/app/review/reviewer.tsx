@@ -21,6 +21,7 @@ const DECLINED = "A person looked at your request and declined it. ";
 
 function howLong(since: string, now: number) {
   const minutes = Math.max(0, Math.floor((now - new Date(since).getTime()) / 60_000));
+  if (minutes < 1) return "less than a minute";
   const [count, unit] =
     minutes < 60
       ? [minutes, "minute"]
