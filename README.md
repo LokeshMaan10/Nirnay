@@ -6,7 +6,8 @@ ML risk band and its reasons, and records every step. The customers, cards and f
 invented. No real card or money is involved.
 
 **Status: work in progress.** The tests are in [Evaluation](#evaluation). In the second one, the
-current version approved 3 of 142 requests that it should not have approved.
+tested version approved 3 of 142 requests that it should not have approved. The cause is fixed, but the
+fixed version has not been tested on new cases yet.
 
 **Live demo:** https://nirnay-umber.vercel.app
 
@@ -273,8 +274,14 @@ The owner's 100 cases above stay the first and main result.
 | Stopped at an unexpected question | 100 of 170 | 25 of 170 | 34 of 170 | 20 of 170 |
 | Ended as expected | 97 of 200 | 171 of 200 | 156 of 200 | 176 of 200 |
 
-**The current version made 3 mistakes that matter most:** it approved cases 72, 146 and 182, although
-a human should have decided. These are the same three in both ways. The rules were not changed because of it.
+**The newer version made 3 mistakes that matter most:** it approved cases 72, 146 and 182, although
+a human should have decided. These are the same three in both ways. The result stays 3 of 142.
+
+**What caused it, and what changed on 29 December:** all three messages asked for two things, and the
+second was a higher limit without a word like "raise". Nirnay did the first and missed the second. Now a
+wanted amount together with a credit limit counts as a request too. Before it acts, Nirnay also says that
+it will only do this one thing. **The fixed version has not been tested on new cases.** The 200 cases are
+practice data from now on, like the 100.
 
 When the customer only types, the older version made 2 such mistakes, so the new one is not safer
 there. It reaches a decision far more often (94 against 55 of these 142 cases), and so has more
