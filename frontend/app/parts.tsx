@@ -1,9 +1,29 @@
+"use client";
+
 // Small pieces that the chat page and the reviewer page share.
 
 import { useEffect, useRef, useState } from "react";
 import type { Card, Message } from "@/lib/api";
 
 const SLOW_AFTER_MS = 3000;
+
+export function Header({ page }: { page?: string }) {
+  return (
+    <header className="top">
+      <div>
+        <h1>
+          <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none">
+            <rect x="2" y="5" width="20" height="14" rx="3" stroke="currentColor" strokeWidth="2" />
+            <path d="M7 12.5l3 3 6-6.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+          </svg>
+          Nirnay
+        </h1>
+        {page && <span>{page}</span>}
+        <span className="tag">Demo, no real card or money</span>
+      </div>
+    </header>
+  );
+}
 
 export function Messages({ messages }: { messages: Message[] }) {
   // Keep the newest message in view once the list is long enough to scroll.

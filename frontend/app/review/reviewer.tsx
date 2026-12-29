@@ -41,6 +41,7 @@ export default function Reviewer() {
   if (token) return <Queue token={token} onSignOut={() => setToken(null)} />;
   return (
     <form
+      className="box narrow"
       onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
@@ -259,9 +260,11 @@ function Detail(props: {
           <ul className="checks">
             {checks.map((check) => (
               <li key={check.text}>
-                <span className={`state ${check.state}`}>
-                  <span aria-hidden="true">{STATES[check.state].sign}</span>{" "}
-                  {STATES[check.state].words}
+                <span className="state">
+                  <span className={`tag ${STATES[check.state].look}`}>
+                    <span aria-hidden="true">{STATES[check.state].sign}</span>{" "}
+                    {STATES[check.state].words}
+                  </span>
                 </span>
                 <span>{check.text}</span>
               </li>
@@ -308,10 +311,10 @@ function Detail(props: {
 }
 
 const STATES = {
-  ok: { sign: "✓", words: "Rule met" },
-  person: { sign: "!", words: "Needs a person" },
-  against: { sign: "✕", words: "Policy says no" },
-  unknown: { sign: "?", words: "Can't be checked" },
+  ok: { sign: "✓", words: "Rule met", look: "good" },
+  person: { sign: "!", words: "Needs a person", look: "care" },
+  against: { sign: "✕", words: "Policy says no", look: "bad" },
+  unknown: { sign: "?", words: "Can't be checked", look: "" },
 };
 
 function Decide(props: {

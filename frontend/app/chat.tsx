@@ -122,7 +122,12 @@ export default function Chat() {
 
   if (!session) {
     return (
-      <>
+      <section className="box narrow" aria-label="Start">
+        <h2>Ask your card company</h2>
+        <p className="notice">
+          Refund a fee, get a new card or ask for a higher limit. All customers are invented.
+          Please don&apos;t enter personal data.
+        </p>
         <label htmlFor="customer">Choose an invented customer</label>
         <select
           id="customer"
@@ -162,7 +167,7 @@ export default function Chat() {
         </p>
         {busy && <SlowNotice />}
         {problem}
-      </>
+      </section>
     );
   }
 
