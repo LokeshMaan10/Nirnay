@@ -8,7 +8,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.engine import policy
+from app.engine import Account, policy
 from app.engine.decide import ASK
 from app.models import AuditLog, Message, ServiceRequest
 from app.schemas import EndingView, StepView
@@ -18,8 +18,10 @@ from app.schemas import EndingView, StepView
 UNDERSTOOD, RULES = "Understood", "Rules checked"
 
 
-def _understood(request: ServiceRequest) -> bool:
+def understood(request: ServiceRequest) -> bool:
     """It is clear what the customer wants. The same conditions as in the decision engine."""
+    if "intent" in request.fields.get("by_person", {}):
+        return True
     found = request.fields["found"]
     if len(found) >= policy.REQUESTS_FOR_HUMAN:
         return True
@@ -27,14 +29,32 @@ def _understood(request: ServiceRequest) -> bool:
     return sure and (not found or found[0] == request.intent)
 
 
+def missing(request: ServiceRequest, account: Account) -> str | None:
+    """What a person still has to fill in before they can approve or decline, one at a time."""
+    fields = request.fields
+    if request.waiting_for != "human" or request.reason == "two_requests":
+        return None
+    if not understood(request):
+        return "intent"
+    if request.intent == "fee_refund" and all(f.id != fields.get("fee_id") for f in account.fees):
+        return "fee" if account.fees else None  # without any fee there is nothing to choose
+    if request.intent == "card_replacement" and not fields.get("card_reason"):
+        return "card_reason"
+    if request.intent == "limit_increase" and not fields.get("requested_limit"):
+        return "limit"
+    return None
+
+
 def _rules_checked(request: ServiceRequest) -> bool:
     """The rules gave a result. While a detail is missing, they can't."""
+    if request.fields.get("by_person", {}).keys() - {"intent"}:
+        return True  # a person has filled in the last missing detail
     if request.reason == "customer_asked_person":
         # Only a refused fee refund had its result before. Otherwise a question was open.
         fee = request.intent == "fee_refund" and request.fields.get("fee_id")
-        return bool(fee) and _understood(request)
+        return bool(fee) and understood(request)
     if request.reason == "account_blocked":
-        return _understood(request)  # one question may have been in vain
+        return understood(request)  # one question may have been in vain
     return request.reason not in ASK
 
 
@@ -56,7 +76,7 @@ def steps(request: ServiceRequest | None) -> list[StepView]:
         ]
 
     first = [
-        step(UNDERSTOOD, "done" if _understood(request) else "missed"),
+        step(UNDERSTOOD, "done" if understood(request) else "missed"),
         step(RULES, "done" if _rules_checked(request) else "missed"),
     ]
     if waiting == "human":
@@ -84,7 +104,7 @@ def ending(
     # The message and the last audit row are saved together, so they have the same time.
     ended_at = (
         select(AuditLog.created_at)
-        .where(AuditLog.request_id == request.id)
+        .where(AuditLog.request_id == request.id, AuditLog.outcome == request.outcome)
         .order_by(AuditLog.id.desc())
         .limit(1)
         .scalar_subquery()

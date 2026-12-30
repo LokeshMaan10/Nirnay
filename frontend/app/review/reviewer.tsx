@@ -3,6 +3,7 @@
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   ApiError,
+  fillIn,
   getQueue,
   getRequest,
   getStats,
@@ -123,14 +124,14 @@ function Queue({ token, onSignOut }: { token: string; onSignOut: () => void }) {
     }
   }
 
-  async function decide(verdict: Verdict) {
-    if (!open) return;
+  /** Every step answers with the new state of the request. After a conflict, get it again. */
+  async function change(id: number, step: Promise<ReviewDetail>) {
     setError(null);
     try {
-      setOpen(await review(token, open.id, verdict));
+      setOpen(await step);
     } catch (e) {
       fail(e);
-      if (e instanceof ApiError && e.status === 409) void getRequest(token, open.id).then(setOpen, fail);
+      if (e instanceof ApiError && e.status === 409) void getRequest(token, id).then(setOpen, fail);
     }
     setRefresh((n) => n + 1);
   }
@@ -184,7 +185,14 @@ function Queue({ token, onSignOut }: { token: string; onSignOut: () => void }) {
           </ul>
         </section>
         {/* The key gives every request its own empty note. */}
-        {open && <Detail key={open.id} request={open} onDecide={decide} />}
+        {open && (
+          <Detail
+            key={open.id}
+            request={open}
+            onDecide={(verdict) => change(open.id, review(token, open.id, verdict))}
+            onFillIn={(name, value) => change(open.id, fillIn(token, open.id, name, value))}
+          />
+        )}
       </div>
     </>
   );
@@ -193,6 +201,7 @@ function Queue({ token, onSignOut }: { token: string; onSignOut: () => void }) {
 function Detail(props: {
   request: ReviewDetail;
   onDecide: (verdict: Verdict) => Promise<void>;
+  onFillIn: (name: string, value: string) => Promise<void>;
 }) {
   const { request } = props;
   const { summary = [], checks = [], to_check = [], says = [], history = [] } = request;
@@ -310,8 +319,10 @@ function Detail(props: {
             {says.map((line) => (
               <div key={line.question}>
                 <dt>{line.question}</dt>
-                <dd>{SAID[line.state] ??
-                    (line.state === "own_words" ? `“${line.answer}” (own words)` : line.answer)}</dd>
+                <dd>
+                  {SAID[line.state] ??
+                    (line.state === "own_words" ? `“${line.answer}” (own words)` : line.answer)}
+                </dd>
               </div>
             ))}
           </dl>
@@ -331,6 +342,17 @@ function Detail(props: {
               </li>
             ))}
           </ul>
+        </Box>
+      )}
+
+      {request.missing && (
+        <Box title="Fill in what is missing">
+          {/* After the kind of request, the next missing detail gets its own empty form. */}
+          <FillIn
+            key={request.missing.name}
+            missing={request.missing}
+            onFillIn={props.onFillIn}
+          />
         </Box>
       )}
 
@@ -408,6 +430,69 @@ const STATES = {
   unknown: { sign: "?", words: "Can't be checked", look: "" },
 };
 
+function FillIn(props: {
+  missing: NonNullable<ReviewDetail["missing"]>;
+  onFillIn: (name: string, value: string) => Promise<void>;
+}) {
+  const { name, question, options, above, at_most: atMost } = props.missing;
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const inRupees = (n: number | null) => (n ?? 0).toLocaleString("en-IN");
+  const digits = value.replace(/[\s,]/g, ""); // "90,000" is fine too
+  const fits =
+    options.length > 0
+      ? value !== ""
+      : /^[0-9]+$/.test(digits) && Number(digits) > (above ?? 0) && Number(digits) <= (atMost ?? 0);
+
+  return (
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        await props.onFillIn(name, options.length > 0 ? value : String(Number(digits)));
+        setBusy(false);
+      }}
+    >
+      {options.length > 0 ? (
+        <fieldset>
+          <legend>{question}</legend>
+          {options.map((o) => (
+            <label key={o.value} className="choice">
+              <input
+                type="radio"
+                name={name}
+                value={o.value}
+                checked={value === o.value}
+                onChange={() => setValue(o.value)}
+              />
+              {o.label}
+            </label>
+          ))}
+        </fieldset>
+      ) : (
+        <>
+          <label htmlFor="fill-in">
+            {question} Above {inRupees(above)}, at most {inRupees(atMost)} rupees.
+          </label>
+          <input
+            id="fill-in"
+            inputMode="numeric"
+            maxLength={12}
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+          />
+        </>
+      )}
+      <p className="buttons">
+        <button type="submit" className="quiet" disabled={busy || !fits}>
+          Fill in
+        </button>
+      </p>
+      <p className="count">Only what the customer told you. This does not decide the request yet.</p>
+    </form>
+  );
+}
+
 function Decide(props: {
   request: ReviewDetail;
   onDecide: (verdict: Verdict) => Promise<void>;
@@ -433,7 +518,9 @@ function Decide(props: {
     <>
       <p>
         <strong>Approving would:</strong>{" "}
-        {request.action ?? "nothing. It is not clear what to do, so it can only be closed."}
+        {request.action ?? (request.missing
+            ? "nothing yet. Fill in what is missing first, or close the request."
+            : "nothing. It is not clear what to do, so it can only be closed.")}
       </p>
       {request.obstacle && <p className="error">Approving is not possible: {request.obstacle}.</p>}
       <label htmlFor="note">Note (required, only for the bank)</label>

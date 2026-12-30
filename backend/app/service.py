@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app import custom, extra, extract, otp, trust
+from app import custom, extra, extract, otp, progress, trust
 from app.config import get_settings
 from app.engine import NAMES, Account, Decision, Request, decide, policy
 from app.engine import Fee as EngineFee
@@ -38,6 +38,10 @@ DEMO_NOTE = "This is a demo: no real card or money."
 
 class NotFound(Exception):
     """There is no such session or request."""
+
+
+class WrongValue(Exception):
+    """A value that is not one of the choices."""
 
 
 class NotPossible(Exception):
@@ -482,9 +486,12 @@ def _continue(
 def _details(request: ServiceRequest, account: Account, today: date) -> dict:
     """What the customer wants, from a pressed button or else from their own words."""
     fields = {
-        k: request.fields[k] for k in ("texts", "found", "guess", "chosen") if k in request.fields
+        k: request.fields[k]
+        for k in ("texts", "found", "guess", "chosen", "by_person")
+        if k in request.fields
     }
-    texts, chosen = fields["texts"], fields.get("chosen", {})
+    # A person can only fill in what is missing, so the two never disagree.
+    texts, chosen = fields["texts"], {**fields.get("chosen", {}), **fields.get("by_person", {})}
     wanted = {request.intent, *fields["found"]}  # with two requests, the reviewer needs both
     if "fee_refund" in wanted:
         fee_id = chosen.get("fee_id") or extract.find_fee(texts, account.fees, today)
@@ -494,7 +501,9 @@ def _details(request: ServiceRequest, account: Account, today: date) -> dict:
         fields["card_reason"] = chosen.get("card_reason") or extract.find_card_reason(texts)
     if "limit_increase" in wanted:
         answering = "limit" in request.asked
-        fields["requested_limit"] = extract.find_limit(texts, account.credit_limit, answering)
+        fields["requested_limit"] = chosen.get("requested_limit") or extract.find_limit(
+            texts, account.credit_limit, answering
+        )
     return fields
 
 
@@ -577,6 +586,39 @@ def perform(db: Session, card: Card, request: ServiceRequest) -> None:
     db.flush()
 
 
+def fill_in(
+    db: Session, session: DemoSession, card: Card, request: ServiceRequest, name: str, value: str
+) -> None:
+    """A person sets the one thing that is missing. This decides nothing."""
+    account = read_account(db, card)
+    if progress.missing(request, account) != name:
+        raise NotPossible("This is not missing any more")
+    if name == "limit":
+        limit = int(value) if value.isascii() and value.isdigit() and len(value) < 10 else 0
+        if not account.credit_limit < limit <= extract.MAX_LIMIT:
+            raise WrongValue
+        filled = {"requested_limit": limit}
+    else:
+        try:
+            _button_label(account, Button(name, value))  # the same choices as for the customer
+        except NotPossible:
+            raise WrongValue from None
+        filled = {
+            "intent": {"intent": value},
+            "fee": {"fee_id": int(value) if name == "fee" else 0},
+            "card_reason": {"card_reason": value},
+        }[name]
+    if name == "intent":
+        request.intent, request.confidence = value, 1.0
+    by_person = {**request.fields.get("by_person", {}), **filled}
+    request.fields = {**request.fields, "by_person": by_person}
+    # With the type known, the customer's own words may already name the fee or the reason.
+    request.fields = _details(request, account, now().date())
+    if request.intent == "limit_increase" and request.risk is None:
+        request.risk = _risk(db, session)
+    audit(db, request, "reviewer", "none", "detail_filled_in", {"filled_in": filled}, "escalated")
+
+
 def _finish(request: ServiceRequest) -> None:
     request.waiting_for = None
     request.finished_at = now()
@@ -614,6 +656,8 @@ def _to_human(
     say(db, session, "assistant", message)
     audit(db, request, actor, "human", reason, came_in or {}, "escalated")
     if account and (questions := extra.questions_for(request, account, now().date())):
+        if older := _with_extra_question(db, session.id):
+            extra.end(older)  # one open question at a time, and the newer request comes first
         say(db, session, "assistant", extra.begin(request, questions))
 
 

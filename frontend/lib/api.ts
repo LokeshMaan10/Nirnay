@@ -92,6 +92,14 @@ export type ReviewDetail = {
   checks?: Check[];
   to_check?: string[];
   says?: Said[];
+  /** What the reviewer can fill in: one of the options, or a limit between two numbers. */
+  missing?: {
+    name: string;
+    question: string;
+    options: { value: string; label: string }[];
+    above: number | null;
+    at_most: number | null;
+  } | null;
   history?: { id: number; title: string; outcome: string; created_at: string }[];
   decline_reasons?: { key: string; message: string }[];
   outcome: string | null;
@@ -196,6 +204,10 @@ export const getStats = (token: string) =>
 
 export const getRequest = (token: string, id: number) =>
   request<ReviewDetail>(`/review/requests/${id}`, undefined, token);
+
+/** Sets something that is missing. This decides nothing. */
+export const fillIn = (token: string, id: number, name: string, value: string) =>
+  request<ReviewDetail>(`/review/requests/${id}/details`, { name, value }, token);
 
 /** What the reviewer decides. The note stays private, the reason to decline is for the customer. */
 export type Verdict = { action: string; note: string; decline_reason?: string };

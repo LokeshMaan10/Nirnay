@@ -8,7 +8,7 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import custom, extra, facts, service
+from app import custom, extra, extract, facts, progress, service
 from app.config import get_settings
 from app.engine import Account
 from app.models import AuditLog, Card, Customer, DemoSession, Message, ServiceRequest
@@ -19,6 +19,8 @@ from app.schemas import (
     DeclineView,
     FeeView,
     MessageView,
+    MissingView,
+    OptionView,
     QueueItem,
     ReviewDetail,
     Stats,
@@ -156,10 +158,20 @@ def stats(db: Session) -> Stats:
 
 def _risk(request: ServiceRequest) -> dict | None:
     """What the page shows. Two requests can only be closed, so nobody needs the risk there."""
-    if request.risk is None or request.reason == "two_requests":
+    if request.risk is None or not _is_limit(request):
         return None
     sentences = {name: [rewrite(s) for s in request.risk[name]] for name in ("raises", "lowers")}
     return {**request.risk, **sentences}
+
+
+def _is_limit(request: ServiceRequest) -> bool:
+    """Income, debts and the risk are only shown for these."""
+    if request.reason == "two_requests":
+        return False
+    known = "intent" in request.fields.get("by_person", {})
+    return request.intent == "limit_increase" or (
+        not known and "limit_increase" in request.fields["found"]
+    )
 
 
 def why(request: ServiceRequest) -> str:
@@ -204,6 +216,34 @@ def _obstacle(db: Session, request: ServiceRequest, account: Account) -> str | N
     return None
 
 
+MISSING = {
+    "intent": "What does the customer want?",
+    "fee": "Which fee is meant?",
+    "card_reason": "Why is a new card needed?",
+    "limit": "Which credit limit is wanted, in total?",
+}
+
+
+def _missing(request: ServiceRequest, account: Account) -> MissingView | None:
+    name = progress.missing(request, account)
+    if name is None:
+        return None
+    choices = {
+        "intent": service.INTENT_LABELS,
+        "fee": {str(fee.id): service.fee_label(fee) for fee in account.fees},
+        "card_reason": service.REASON_LABELS,
+        "limit": {},
+    }[name]
+    is_number = name == "limit"
+    return MissingView(
+        name=name,
+        question=MISSING[name],
+        options=[OptionView(value=value, label=label) for value, label in choices.items()],
+        above=account.credit_limit if is_number else None,
+        at_most=extract.MAX_LIMIT if is_number else None,
+    )
+
+
 def detail(db: Session, request_id: int) -> ReviewDetail:
     request = db.get(ServiceRequest, request_id)
     if request is None:
@@ -231,10 +271,7 @@ def detail(db: Session, request_id: int) -> ReviewDetail:
         shown = facts.saved(audit)  # as they were, or nothing for an old request
     summary, checks = shown or ([], [])
     risk = _risk(request)
-    is_limit = request.reason != "two_requests" and "limit_increase" in (
-        request.intent,
-        *request.fields["found"],
-    )
+    is_limit = _is_limit(request)
     buttons = [] if not is_open else ["approve", "decline"] if action else ["close"]
     return ReviewDetail(
         id=request.id,
@@ -255,6 +292,7 @@ def detail(db: Session, request_id: int) -> ReviewDetail:
         action=action,
         obstacle=_obstacle(db, request, account) if action and is_open else None,
         buttons=buttons,
+        missing=_missing(request, account),
         limit_change=facts.limit_change(summary) if is_limit else None,
         summary=summary,
         checks=checks,
@@ -299,10 +337,8 @@ class WrongReason(Exception):
     """This reason to decline does not fit this request, or is not true."""
 
 
-def act(
-    db: Session, request_id: int, action: str, note: str, decline_reason: str | None = None
-) -> None:
-    """Approve, decline or close, under the same lock as the chat."""
+def _lock_waiting(db: Session, request_id: int) -> tuple[DemoSession, Card, ServiceRequest]:
+    """The same lock as the chat. The request must still wait for a person."""
     request = db.get(ServiceRequest, request_id)
     if request is None:
         raise service.NotFound
@@ -310,7 +346,19 @@ def act(
     db.refresh(request)  # it may have changed while we waited for the lock
     if request.waiting_for != "human":
         raise service.NotPossible("Someone has already handled this request")
+    return session, card, request
 
+
+def fill_in(db: Session, request_id: int, name: str, value: str) -> None:
+    session, card, request = _lock_waiting(db, request_id)
+    service.fill_in(db, session, card, request, name, value)
+
+
+def act(
+    db: Session, request_id: int, action: str, note: str, decline_reason: str | None = None
+) -> None:
+    """Approve, decline or close, under the same lock as the chat."""
+    session, card, request = _lock_waiting(db, request_id)
     account = service.read_account(db, card)
     clear = _action(request, account)
     if (action == "close") != (clear is None):

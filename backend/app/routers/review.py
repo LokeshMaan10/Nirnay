@@ -1,5 +1,6 @@
 import logging
 import time
+from collections.abc import Callable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
@@ -8,7 +9,15 @@ from sqlalchemy.orm import Session
 from app import limits, review, service
 from app.db import get_db
 from app.models import ServiceRequest
-from app.schemas import LoginRequest, LoginResponse, QueueItem, ReviewAction, ReviewDetail, Stats
+from app.schemas import (
+    FillIn,
+    LoginRequest,
+    LoginResponse,
+    QueueItem,
+    ReviewAction,
+    ReviewDetail,
+    Stats,
+)
 
 log = logging.getLogger("uvicorn.error")
 
@@ -67,13 +76,34 @@ def act(
     _: None = Depends(signed_in),
     db: Session = Depends(get_db),  # noqa: B008
 ) -> ReviewDetail:
+    return _change(
+        db,
+        request_id,
+        lambda: review.act(db, request_id, body.action, body.note, body.decline_reason),
+    )
+
+
+@router.post("/requests/{request_id}/details", response_model=ReviewDetail)
+def fill_in(
+    request_id: int,
+    body: FillIn,
+    _: None = Depends(signed_in),
+    db: Session = Depends(get_db),  # noqa: B008
+) -> ReviewDetail:
+    """Something that is missing. This decides nothing."""
+    return _change(db, request_id, lambda: review.fill_in(db, request_id, body.name, body.value))
+
+
+def _change(db: Session, request_id: int, step: Callable[[], None]) -> ReviewDetail:
+    """Everything that a step causes is saved together, or not at all."""
+    _in_range(request_id)
     try:
-        review.act(db, _in_range(request_id), body.action, body.note, body.decline_reason)
+        step()
         db.commit()
-    except review.WrongReason:
+    except (review.WrongReason, service.WrongValue):
         db.rollback()
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "This reason does not fit the request"
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "This does not fit the request"
         ) from None
     except (service.NotFound, service.NotPossible):
         db.rollback()

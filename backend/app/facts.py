@@ -9,7 +9,7 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import extra
+from app import extra, progress
 from app.engine import NAMES, Account, Fee, policy
 from app.models import AuditLog, ServiceRequest
 from app.money import indian
@@ -20,6 +20,12 @@ from app.view import title
 CARDS_USED, PAYMENTS = "Share of card limits in use", "Payments"
 NOT_KNOWN = "not known"
 HISTORY_LENGTH = 10
+FILLED_IN = {
+    "intent": "the kind of request",
+    "fee_id": "the fee",
+    "card_reason": "the reason for a new card",
+    "requested_limit": "the new limit",
+}
 
 TRUST = {
     "ignore_rules": "the text tells the system to ignore its rules or checks",
@@ -100,6 +106,8 @@ def summary(
         lines = [*_about_limit(fields, account), *_about_money(profile), _bills(profile)]
     else:
         lines = []
+    if by_person := fields.get("by_person"):
+        lines.append(("Filled in by a person", ", ".join(FILLED_IN[name] for name in by_person)))
     shares = _shares(profile)
     return [FactView(label=label, value=value, share=shares.get(label)) for label, value in lines]
 
@@ -307,7 +315,9 @@ def to_check(request: ServiceRequest, account: Account, today: date, clear: bool
         lines.append("Read the conversation. A claim in a message is not a proof.")
     if not clear:
         lines.append(
-            "Read what the customer wrote. This can only be closed, because it is unclear."
+            "Read what the customer wrote. Fill in what is missing, or close the request."
+            if progress.missing(request, account)
+            else "There is no fee on this card, so this can only be closed."
         )
         return lines
     if others := [NAMES[name] for name in fields["found"] if name != request.intent]:

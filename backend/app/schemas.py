@@ -270,6 +270,21 @@ class AuditView(BaseModel):
     note: str | None
 
 
+class MissingView(BaseModel):
+    """Something that the reviewer can fill in: one of the options, or a new limit."""
+
+    name: Literal["intent", "fee", "card_reason", "limit"]
+    question: str
+    options: list[OptionView]
+    above: int | None = None
+    at_most: int | None = None
+
+
+class FillIn(BaseModel):
+    name: Literal["intent", "fee", "card_reason", "limit"]
+    value: ShortText
+
+
 class ReviewDetail(BaseModel):
     id: int
     title: str
@@ -282,6 +297,7 @@ class ReviewDetail(BaseModel):
     action: str | None  # what "approve" would do
     obstacle: str | None  # why that is not possible any more
     buttons: list[str]  # approve and decline, or close, or nothing when it is finished
+    missing: MissingView | None
     limit_change: LimitChange | None
     summary: list[FactView]  # for a finished request: as it was when the reviewer decided
     checks: list[CheckView]
