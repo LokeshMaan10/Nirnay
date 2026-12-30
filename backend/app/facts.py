@@ -310,7 +310,7 @@ def to_check(request: ServiceRequest, account: Account, today: date, clear: bool
         )
         return lines
     if others := [NAMES[name] for name in fields["found"] if name != request.intent]:
-        # For example a frozen card: that rule comes before the one about two requests.
+        # Up to policy 1.1, a frozen card came before the rule about two requests.
         lines.append(
             f"The customer also asked for {' and '.join(others)}. This page can't do both."
         )

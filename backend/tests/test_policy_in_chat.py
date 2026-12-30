@@ -120,6 +120,45 @@ def test_a_human_decides(start, understand, profile, intent, text, reason, tier)
     assert len(chat.view["waiting_for_person"]) == 1 and chat.prompt is None
 
 
+BLOCKED_QUESTIONS = [
+    # profile status, intent, text, what is asked, the answer as a button, what the reviewer gets
+    ("fee_refund", "refund a fee", "fee", None, "fee_id"),
+    ("card_replacement", "I need a new card", "card_reason", "lost", "card_reason"),
+    ("limit_increase", "a higher credit limit", "limit", "90,000", "requested_limit"),
+]
+
+
+@pytest.mark.parametrize("status", ["frozen", "fraud_review"])
+@pytest.mark.parametrize(("intent", "text", "kind", "answer", "field"), BLOCKED_QUESTIONS)
+def test_a_blocked_card_is_asked_first(
+    start, understand, status, intent, text, kind, answer, field
+):
+    understand(intent)
+    chat = start("two_fees")
+    with chat.change() as (card, _):
+        card.status = status
+    chat.say(text)
+    assert chat.prompt["kind"] == kind
+    assert ("person", "Talk to a person") in [
+        (b["action"], b["label"]) for b in chat.prompt["buttons"]
+    ]
+    chat.say(answer) if kind == "limit" else chat.press(kind, answer or "")
+    request = chat.requests[0]
+    assert (request.waiting_for, request.reason) == ("human", "account_blocked")
+    assert request.fields[field]
+    assert [step for _, step, *_ in chat.steps] == ["ask_customer", "human"]
+
+
+def test_a_blocked_card_and_an_answer_that_does_not_help(start, understand):
+    understand("card_replacement")
+    chat = start("frozen")
+    chat.say("I need a new card")
+    chat.say("because")
+    request = chat.requests[0]
+    assert (request.waiting_for, request.reason) == ("human", "account_blocked")
+    assert request.fields["card_reason"] is None and len(chat.requests) == 1
+
+
 # ---------- "Do you want ...?" ----------
 
 
@@ -289,7 +328,7 @@ def test_two_requests_in_one_message(start, understand):
     assert "a fee refund and a new card" in chat.reply and "look at both" in chat.reply
     assert chat.view["waiting_for_person"] == ["Fee refund and New card"]
     assert chat.audit[0].input["found"] == ["fee_refund", "card_replacement"]
-    assert chat.audit[0].policy_version == "1.1"
+    assert chat.audit[0].policy_version == "1.2"
     assert chat.fees[0].refunded_on is None and chat.card.replaced_on == []
 
 

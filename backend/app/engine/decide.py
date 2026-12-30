@@ -146,9 +146,19 @@ def _fee_text(fee: Fee) -> str:
 
 
 def _policy(request: Request, account: Account, today: date) -> tuple[int, str, str]:
-    """The table from the policy: tier, outcome, reason. The first rule that fits counts."""
-    if account.status != "active":
-        return 3, "escalated", "account_blocked"
+    """The policy for this card: tier, outcome, reason."""
+    tier, outcome, reason = _rules(request, account, today)
+    if account.status == "active":
+        return tier, outcome, reason
+    # Not active: whatever the rules say, the only two results left are a question about
+    # something that is missing, and a person.
+    if outcome == "needs_info" and ASK[reason][0] not in request.asked:
+        return 3, "needs_info", reason
+    return 3, "escalated", "two_requests" if reason == "two_requests" else "account_blocked"
+
+
+def _rules(request: Request, account: Account, today: date) -> tuple[int, str, str]:
+    """The table from the policy for an active card. The first rule that fits counts."""
     if len(request.found) >= policy.REQUESTS_FOR_HUMAN:
         return 2, "escalated", "two_requests"
     if request.intent == "other" or request.confidence < policy.INTENT_THRESHOLD:

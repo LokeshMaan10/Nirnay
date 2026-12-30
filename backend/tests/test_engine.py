@@ -13,7 +13,7 @@ import pytest
 
 from app import ml
 from app.engine import NO_SUCH_FEE, Account, Fee, Request, Risk, decide, policy
-from app.engine.decide import ASK, DECLINE, TO_HUMAN
+from app.engine.decide import ASK, DECLINE, QUESTIONS, TO_HUMAN
 
 TODAY = date(2026, 6, 15)
 
@@ -63,15 +63,27 @@ def human(tier, reason):
     return tier, "escalated", "human", reason
 
 
+FROZEN = replace(ACCOUNT, status="frozen")
+
 TABLE = [
     (FEE, replace(ACCOUNT, status="frozen"), BLOCKED),
     (FEE, replace(ACCOUNT, status="fraud_review"), BLOCKED),
-    # two requests at once: right after a blocked card, before any decline or approval
+    # two requests at once: before any question, decline or approval
     (replace(FEE, found=("fee_refund", "limit_increase")), ACCOUNT, human(2, "two_requests")),
     (replace(YES, found=("fee_refund", "card_replacement")), ACCOUNT, human(2, "two_requests")),
     (replace(YES, found=BOTH), with_fee(500, 91), human(2, "two_requests")),
     (Request("other", 0.9, found=BOTH), ACCOUNT, human(2, "two_requests")),
-    (replace(FEE, found=BOTH), replace(ACCOUNT, status="frozen"), BLOCKED),
+    (replace(FEE, found=BOTH), replace(ACCOUNT, status="frozen"), human(3, "two_requests")),
+    # not active: ask for what is missing, once, and then a human with this reason
+    (replace(FEE, fee_id=None), FROZEN, ask("fee_unclear")),
+    (replace(FEE, fee_id=None, asked=("fee",)), FROZEN, BLOCKED),
+    (replace(CARD, card_reason=None), FROZEN, ask("card_reason_unclear")),
+    (replace(CARD, card_reason=None, asked=("card_reason",)), FROZEN, BLOCKED),
+    (replace(LIMIT, requested_limit=None), FROZEN, ask("limit_unclear")),
+    (Request("other", 0.9), FROZEN, ask("other_request")),
+    (Request("other", 0.9, asked=("intent",)), FROZEN, BLOCKED),
+    (replace(OTP, confirmed=True), FROZEN, BLOCKED),
+    (FEE, replace(FROZEN, fees=with_fee(500, 91).fees), BLOCKED),  # not a decline either
     (replace(YES, found=("fee_refund",)), ACCOUNT, (0, "approved", "act", "fee_small")),
     # unclear: asked once, then a human
     # one likely request: ask about it, once
@@ -221,7 +233,7 @@ REQUESTS += [
 ACCOUNTS = [
     Account(status, (Fee(1, amount, ago(days), refunded), *others), address, replaced, 50_000)
     for status, amount, (days, refunded), others, (address, replaced) in product(
-        ["active", "frozen"],
+        ["active", "frozen", "fraud_review"],
         [500, 501, 2_001],
         [(10, None), (91, None), (10, ago(1))],
         [(), (NEW_REFUND,)],
@@ -254,6 +266,29 @@ def test_rule_1_the_stricter_tier_counts(grid):
             assert d.outcome not in ("approved", "declined")
         if trust >= 2:
             assert (d.outcome, d.next_step) == ("escalated", "human")
+
+
+def test_a_card_that_is_not_active_never_leads_to_an_action(grid):
+    blocked = [(r, trust, d) for r, a, trust, d in grid if a.status != "active"]
+    assert len(blocked) == len(grid) * 2 / 3
+    for r, trust, d in blocked:
+        assert d.next_step in ("ask_customer", "human") and d.tier == 3
+        assert d.outcome in ("needs_info", "escalated")
+        if d.next_step == "ask_customer":
+            assert d.asks_for not in r.asked and trust < 2 and len(r.found) < 2
+        else:
+            assert d.reason in ("account_blocked", "two_requests", "trust_check")
+    assert {d.asks_for for *_, d in blocked} == {None, *QUESTIONS}
+
+
+def test_the_same_questions_as_for_an_active_card(grid):
+    active = {}
+    for r, a, trust, d in grid:  # ACCOUNTS lists the active ones first
+        key = id(r), replace(a, status="active"), trust
+        if a.status == "active":
+            active[key] = d
+        elif d.next_step == "ask_customer" or active[key].next_step == "ask_customer":
+            assert d == active[key]
 
 
 def test_rule_2_a_limit_increase_is_never_automatic():

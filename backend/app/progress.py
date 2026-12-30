@@ -33,6 +33,8 @@ def _rules_checked(request: ServiceRequest) -> bool:
         # Only a refused fee refund had its result before. Otherwise a question was open.
         fee = request.intent == "fee_refund" and request.fields.get("fee_id")
         return bool(fee) and _understood(request)
+    if request.reason == "account_blocked":
+        return _understood(request)  # one question may have been in vain
     return request.reason not in ASK
 
 

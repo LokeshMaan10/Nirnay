@@ -4,7 +4,9 @@ Every number of the policy, in one place. Change VERSION whenever a number chang
 saved with each decision, so an old decision can still be explained later.
 """
 
-VERSION = "1.1"
+# Version 1.2: only the order changed, no number. With a card that is not active, the customer is
+# still asked for what is missing. After that a person decides, as before.
+VERSION = "1.2"
 
 # Version 1.1: a customer who asks for this many different things at once gets a human.
 REQUESTS_FOR_HUMAN = 2
