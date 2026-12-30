@@ -5,11 +5,12 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import otp, progress, service
+from app import extra, otp, progress, service
 from app.models import Card, DemoSession, Message, ServiceRequest
 from app.schemas import (
     ButtonView,
     CardView,
+    ExtraView,
     FeeView,
     MessageView,
     PromptView,
@@ -64,6 +65,21 @@ def session_view(db: Session, session_id: uuid.UUID) -> SessionResponse:
         waiting_for_person=[title(r) for r in requests if r.waiting_for == "human"],
         progress=progress.steps(newest),
         ending=progress.ending(db, session.conversation_id, newest),
+        extra=_extra(requests),
+    )
+
+
+def _extra(requests: list[ServiceRequest]) -> ExtraView | None:
+    request = next((r for r in requests if r.waiting_for == "human" and extra.current(r)), None)
+    if request is None:
+        return None
+    question, choices = extra.QUESTIONS[extra.current(request)]
+    labels = [*enumerate(choices), ("skip", extra.SKIP)]
+    return ExtraView(
+        question=question,
+        number=len(request.extra["answers"]) + 1,
+        of=len(request.extra["questions"]),
+        buttons=[_button("extra", extra.value(request, key), label) for key, label in labels],
     )
 
 

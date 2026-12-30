@@ -169,6 +169,8 @@ class ServiceRequest(Base):
     outcome: Mapped[str | None] = mapped_column(Text)
     reason: Mapped[str | None] = mapped_column(Text)
     risk: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))  # never the probability
+    # What the customer told the person who decides (app/extra.py). No rule or model reads it.
+    extra: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     otp_hash: Mapped[str | None] = mapped_column(Text)
     otp_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     otp_tries: Mapped[int] = mapped_column(SmallInteger, default=0, server_default=text("0"))

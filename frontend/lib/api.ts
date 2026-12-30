@@ -34,6 +34,8 @@ export type ChatSession = {
   // Newer: a backend that was deployed earlier does not send these.
   progress?: Step[];
   ending?: { title: string; text: string } | null;
+  /** A question for the person who decides. The request is in the queue already. */
+  extra?: { question: string; number: number; of: number; buttons: Button[] } | null;
 };
 export type Step = { label: string; state: "done" | "now" | "todo" | "missed" | "ended" };
 
@@ -62,6 +64,13 @@ export type Stats = {
 export type Fact = { label: string; value: string; share?: number | null };
 export type Check = { state: "ok" | "person" | "against" | "unknown"; text: string };
 
+/** What the customer says about a question. Nobody has checked it. */
+export type Said = {
+  question: string;
+  answer: string | null;
+  state: "answered" | "own_words" | "skipped" | "open" | "none";
+};
+
 // The fields with a question mark are newer: a backend that was deployed earlier does not send them.
 export type ReviewDetail = {
   id: number;
@@ -82,6 +91,7 @@ export type ReviewDetail = {
   summary?: Fact[];
   checks?: Check[];
   to_check?: string[];
+  says?: Said[];
   history?: { id: number; title: string; outcome: string; created_at: string }[];
   decline_reasons?: { key: string; message: string }[];
   outcome: string | null;

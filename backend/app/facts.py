@@ -9,11 +9,12 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import extra
 from app.engine import NAMES, Account, Fee, policy
 from app.models import AuditLog, ServiceRequest
 from app.money import indian
 from app.profiles import Profile
-from app.schemas import CheckView, DeclineReason, FactView, HistoryView, LimitChange
+from app.schemas import AnswerView, CheckView, DeclineReason, FactView, HistoryView, LimitChange
 from app.view import title
 
 CARDS_USED, PAYMENTS = "Share of card limits in use", "Payments"
@@ -336,6 +337,28 @@ def to_check(request: ServiceRequest, account: Account, today: date, clear: bool
             "The risk band alone is not a reason to decline."
         )
     return lines[:3] or ["Compare what the customer wrote with the facts above."]
+
+
+# ---------- the answers of the customer ----------
+
+
+def says(request: ServiceRequest) -> list[AnswerView]:
+    """Kept apart from the facts, because nobody has checked it."""
+    if request.extra is None:
+        return []
+    answers, is_open = request.extra["answers"], extra.current(request)
+    lines = []
+    for i, key in enumerate(request.extra["questions"]):
+        given = answers[i] if i < len(answers) else None
+        if given is None:
+            state = "open" if key == is_open else "none"
+        elif given["text"] is None:
+            state = "skipped"
+        else:
+            state = "own_words" if given["own_words"] else "answered"
+        text = given["text"] if given else None
+        lines.append(AnswerView(question=extra.QUESTIONS[key][0], answer=text, state=state))
+    return lines
 
 
 # ---------- earlier requests ----------

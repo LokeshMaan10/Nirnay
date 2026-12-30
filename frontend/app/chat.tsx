@@ -274,6 +274,35 @@ export default function Chat() {
           </p>
         )}
 
+        {session.extra && (
+          <section className="extra" aria-label="Question for the person who decides">
+            <h3>
+              {session.extra.question}{" "}
+              <span className="count">
+                Question {session.extra.number} of {session.extra.of}
+              </span>
+            </h3>
+            <p className="buttons">
+              {session.extra.buttons.map((b) => (
+                <button
+                  key={b.value}
+                  type="button"
+                  className="quiet"
+                  disabled={busy}
+                  onClick={(e) => {
+                    if (e.detail > 1) return; // a double-click must not answer the next question
+                    void send({ button: { action: b.action, value: b.value } });
+                  }}
+                >
+                  {b.label}
+                </button>
+              ))}
+            </p>
+            <p className="count">
+              Your request is already waiting for a person. You can also answer in your own words.
+            </p>
+          </section>
+        )}
         {prompt?.kind === "otp" && (
           // The key gives every request its own empty box.
           <CodeBox

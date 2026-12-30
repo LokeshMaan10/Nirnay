@@ -471,6 +471,34 @@ legend {
   color: var(--good);
 }
 
+.extra {
+  margin: var(--small) 0;
+  padding: 12px 14px;
+  border: 1px solid var(--edge);
+  border-radius: var(--round-small);
+}
+
+.extra h3 {
+  margin: 0;
+}
+
+.extra .buttons {
+  margin: 12px 0;
+}
+
+.says {
+  margin: 0;
+}
+
+.says dt {
+  color: var(--quiet);
+}
+
+.says dd {
+  margin: 0 0 var(--small);
+  overflow-wrap: anywhere;
+}
+
 /* ---------- facts, rules, lists ---------- */
 
 .facts {

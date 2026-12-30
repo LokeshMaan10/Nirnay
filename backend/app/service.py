@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app import custom, extract, otp, trust
+from app import custom, extra, extract, otp, trust
 from app.config import get_settings
 from app.engine import NAMES, Account, Decision, Request, decide, policy
 from app.engine import Fee as EngineFee
@@ -46,7 +46,7 @@ class NotPossible(Exception):
 
 @dataclass(frozen=True)
 class Button:
-    action: str  # guess, intent, fee, card_reason, yes, no, code or person
+    action: str  # guess, intent, fee, card_reason, yes, no, code, person or extra
     value: str = ""
 
 
@@ -207,10 +207,40 @@ def handle(
             waiting.intent, waiting.confidence = _classify(safe)
         _continue(db, session, card, waiting, {"text": safe})
         return
+    if asked := _with_extra_question(db, session_id):
+        if not set(find_requests(safe)) - {asked.intent}:
+            _extra_answer(db, session, asked, safe, own_words=True)
+            return
+        extra.end(asked)  # they ask for something else, so this is a new request
     intent, confidence = _classify(safe)
     request = _new_request(db, session, intent, confidence, {"texts": [], "found": []})
     _add_text(request, safe)
     _continue(db, session, card, request, {"text": safe})
+
+
+def _with_extra_question(db: Session, session_id: uuid.UUID) -> ServiceRequest | None:
+    """The request in the queue for which Nirnay still asks the customer something."""
+    waiting = db.scalars(
+        select(ServiceRequest)
+        .where(ServiceRequest.session_id == session_id, ServiceRequest.waiting_for == "human")
+        .execution_options(populate_existing=True)
+    )
+    return next((request for request in waiting if extra.current(request)), None)
+
+
+def _extra_answer(
+    db: Session, session: DemoSession, request: ServiceRequest, text: str | None, own_words: bool
+) -> None:
+    """Only saved for the reviewer. It is not added to the texts that Nirnay reads details from."""
+    question = extra.current(request)
+    steering = trust.find_steering(text) if own_words else None
+    if steering:  # a warning for the reviewer, and no more questions
+        request.trust_tier, request.trust_reason = 3, steering
+        request.tier = 3
+    say(db, session, "assistant", extra.answer(request, text, own_words, stop=bool(steering)))
+    came_in = {"question": question, "answer": text}
+    # next_step "none": the request waits as before, and its waiting time must not start again.
+    audit(db, request, "customer", "none", "extra_answer", came_in, "escalated")
 
 
 def _answer_guess(
@@ -299,7 +329,18 @@ def _press(
             raise NotPossible
         say(db, session, "customer", "I want to talk to a person.", client_id)
         otp.forget(request.id)
-        _to_human(db, session, request, "customer_asked_person", actor="customer")
+        # After a decline there is time for a question. During a question they want a person now.
+        account = read_account(db, card) if waiting is None else None
+        _to_human(db, session, request, "customer_asked_person", actor="customer", account=account)
+        return
+    if button.action == "extra":
+        request = _with_extra_question(db, session.id)
+        label = extra.choice_of(request, button.value) if request else None
+        if label is None:
+            raise NotPossible
+        say(db, session, "customer", label, client_id)
+        answer = None if label == extra.SKIP else label
+        _extra_answer(db, session, request, answer, own_words=False)
         return
 
     if waiting is None:
@@ -425,7 +466,9 @@ def _continue(
         request.otp_hash, request.otp_expires_at = otp.create(request.id, now())
         request.otp_tries = 0
     elif decision.next_step == "human":
-        _to_human(db, session, request, decision.reason, message, came_in, decision)
+        _to_human(
+            db, session, request, decision.reason, message, came_in, decision, account=account
+        )
         return
     else:
         if decision.outcome == "approved":
@@ -559,7 +602,9 @@ def _to_human(
     came_in: dict | None = None,
     decision: Decision | None = None,
     actor: str = "system",
+    account: Account | None = None,
 ) -> None:
+    """Into the queue. With the account, the customer may get a few questions afterwards."""
     request.waiting_for, request.outcome, request.reason = "human", "escalated", reason
     request.finished_at = None
     if decision is None:
@@ -568,6 +613,8 @@ def _to_human(
         request.risk = _risk(db, session)
     say(db, session, "assistant", message)
     audit(db, request, actor, "human", reason, came_in or {}, "escalated")
+    if account and (questions := extra.questions_for(request, account, now().date())):
+        say(db, session, "assistant", extra.begin(request, questions))
 
 
 def _risk(db: Session, session: DemoSession) -> dict | None:

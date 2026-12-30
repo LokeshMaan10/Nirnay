@@ -8,7 +8,7 @@ from datetime import timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import custom, facts, service
+from app import custom, extra, facts, service
 from app.config import get_settings
 from app.engine import Account
 from app.models import AuditLog, Card, Customer, DemoSession, Message, ServiceRequest
@@ -259,6 +259,7 @@ def detail(db: Session, request_id: int) -> ReviewDetail:
         summary=summary,
         checks=checks,
         to_check=facts.to_check(request, account, today, bool(action)) if is_open else [],
+        says=facts.says(request),
         history=facts.history(db, request) if shown else [],
         decline_reasons=[
             DeclineView(key=key, message=message)
@@ -340,6 +341,7 @@ def act(
 
     request.outcome, request.review_note = outcome, note
     request.waiting_for, request.finished_at = None, service.now()
+    extra.end(request)
     service.say(db, session, "assistant", message)
     next_step = "act" if outcome == "approved" else "none"
     service.audit(

@@ -190,6 +190,7 @@ def test_approving_checks_that_it_is_still_possible(start, understand, reviewer)
     chat = start("large_fee")
     for _ in range(2):  # the same request twice
         chat.say("refund my annual fee")
+        chat.skip_questions()
     first, second = (r.id for r in chat.requests)
     assert reviewer.act(first, "approve").status_code == 200
     assert reviewer.open(second)["obstacle"] == "This fee has already been refunded"
@@ -200,6 +201,7 @@ def test_approving_checks_that_it_is_still_possible(start, understand, reviewer)
     chat = start("new_address")
     for _ in range(2):
         chat.say("I lost my card")
+        chat.skip_questions()
     first, second = (r.id for r in chat.requests)
     assert reviewer.act(first, "approve").status_code == 200
     assert reviewer.act(second, "approve").status_code == 409
@@ -207,6 +209,7 @@ def test_approving_checks_that_it_is_still_possible(start, understand, reviewer)
     understand("limit_increase")
     chat = start("small_fee")
     chat.say("raise my limit to 90,000")
+    chat.skip_questions()
     chat.say("raise my limit to 80,000")
     first, second = (r.id for r in chat.requests)
     assert reviewer.act(first, "approve").status_code == 200
@@ -222,6 +225,7 @@ def test_reviewer_and_customer_at_the_same_moment(start, understand, reviewer):
     with chat.change() as (_, fees):
         fees[1].amount = 4_500  # goes to a human
     chat.say("refund the cash withdrawal fee")
+    chat.skip_questions()
     chat.say("refund the late fee")
     waiting = chat.requests[0].id
     session_id = uuid.UUID(chat.id)

@@ -135,6 +135,16 @@ class Chat:
             value = next(b["value"] for b in self.prompt["buttons"] if b["action"] == action)
         return self.send(button={"action": action, "value": value})
 
+    def extra(self, label):
+        """Press a button of the extra question: chat.extra("Yes") or chat.extra("Skip")."""
+        buttons = self.view["extra"]["buttons"]
+        value = next(b["value"] for b in buttons if b["label"] == label)
+        return self.send(button={"action": "extra", "value": value})
+
+    def skip_questions(self):
+        while self.view["extra"]:
+            self.extra("Skip")
+
     @property
     def prompt(self):
         return self.view["prompt"]

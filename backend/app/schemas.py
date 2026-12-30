@@ -81,7 +81,7 @@ class ChoiceView(BaseModel):
 
 
 class ButtonPress(BaseModel):
-    action: Literal["guess", "intent", "fee", "card_reason", "yes", "no", "code", "person"]
+    action: Literal["guess", "intent", "fee", "card_reason", "yes", "no", "code", "person", "extra"]
     value: ShortText = ""
 
 
@@ -129,6 +129,15 @@ class PromptView(BaseModel):
     demo_sms: str | None = None  # the mock one-time code: this demo sends no real SMS
 
 
+class ExtraView(BaseModel):
+    """An open question for the person who decides. The request is in the queue already."""
+
+    question: str
+    number: int
+    of: int
+    buttons: list[ButtonView]  # the last one skips the question
+
+
 class StepView(BaseModel):
     label: str
     state: Literal["done", "now", "todo", "missed", "ended"]  # only done has a tick
@@ -156,6 +165,7 @@ class SessionResponse(BaseModel):
     waiting_for_person: list[str]
     progress: list[StepView]  # of the newest request
     ending: EndingView | None
+    extra: ExtraView | None  # not part of prompt, because the request itself waits for a person
 
 
 # ---------- reviewer page ----------
@@ -206,6 +216,14 @@ class CheckView(BaseModel):
 
     state: Literal["ok", "person", "against", "unknown"]
     text: str
+
+
+class AnswerView(BaseModel):
+    """What the customer says about a question. Nobody has checked it."""
+
+    question: str
+    answer: str | None
+    state: Literal["answered", "own_words", "skipped", "open", "none"]
 
 
 class HistoryView(BaseModel):
@@ -268,6 +286,7 @@ class ReviewDetail(BaseModel):
     summary: list[FactView]  # for a finished request: as it was when the reviewer decided
     checks: list[CheckView]
     to_check: list[str]
+    says: list[AnswerView]
     history: list[HistoryView]
     decline_reasons: list[DeclineView]
     is_limit_increase: bool

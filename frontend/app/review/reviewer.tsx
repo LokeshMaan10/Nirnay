@@ -10,6 +10,7 @@ import {
   type QueueItem,
   review,
   type ReviewDetail,
+  type Said,
   type Stats,
   type Verdict,
 } from "@/lib/api";
@@ -194,7 +195,7 @@ function Detail(props: {
   onDecide: (verdict: Verdict) => Promise<void>;
 }) {
   const { request } = props;
-  const { summary = [], checks = [], to_check = [], history = [] } = request;
+  const { summary = [], checks = [], to_check = [], says = [], history = [] } = request;
   const isOpen = request.buttons.length > 0;
 
   // Go to the request when it is opened and again when it is finished: on a phone it is below
@@ -303,6 +304,20 @@ function Detail(props: {
         </Box>
       )}
 
+      {says.length > 0 && (
+        <Box title="What the customer says (not checked)">
+          <dl className="says">
+            {says.map((line) => (
+              <div key={line.question}>
+                <dt>{line.question}</dt>
+                <dd>{SAID[line.state] ??
+                    (line.state === "own_words" ? `“${line.answer}” (own words)` : line.answer)}</dd>
+              </div>
+            ))}
+          </dl>
+        </Box>
+      )}
+
       <Box title="Conversation">
         <Messages messages={request.messages} />
       </Box>
@@ -378,6 +393,13 @@ function Counters({ stats, now }: { stats: Stats; now: number }) {
     </section>
   );
 }
+
+// Without an answer. In all other cases the answer itself is shown.
+const SAID: Partial<Record<Said["state"], string>> = {
+  skipped: "skipped",
+  open: "still answering",
+  none: "not answered",
+};
 
 const STATES = {
   ok: { sign: "✓", words: "Rule met", look: "good" },
