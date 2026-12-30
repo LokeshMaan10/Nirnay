@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, phase5-draft, reviewer-page, new-look, human-chat, llm-reader]
+    branches: [main, phase5-draft, reviewer-page, new-look, human-chat, llm-reader, attack-detector]
   pull_request:
     branches: [main]
 

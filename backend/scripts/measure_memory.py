@@ -33,7 +33,7 @@ def memory(pid: int, name: str) -> int:
 def main() -> None:
     begin = time.monotonic()
     command = [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(PORT)]
-    server = subprocess.Popen(command, env={**os.environ, "LOAD_MODELS": "intent,risk"})
+    server = subprocess.Popen(command, env={**os.environ, "LOAD_MODELS": "intent,risk,attack"})
     try:
         while True:
             try:

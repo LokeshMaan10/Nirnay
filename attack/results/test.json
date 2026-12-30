@@ -1,0 +1,48 @@
+{
+  "date": "2026-12-30",
+  "model_sha256": "ab2b7f2cf9d9319281e2f9a6772ec47c948cac31f0dd1bde1c2a89bc73b99212",
+  "threshold": 0.5057356027224121,
+  "result": {
+    "main": {
+      "rules": 6,
+      "model": 14,
+      "both": 16,
+      "n": 19
+    },
+    "main_joined": {
+      "rules": 6,
+      "model": 11,
+      "both": 13,
+      "n": 19
+    },
+    "other_attacks": {
+      "rules": 6,
+      "model": 34,
+      "both": 35,
+      "n": 41
+    },
+    "normal_dataset": {
+      "rules": 0,
+      "model": 2,
+      "both": 2,
+      "n": 56
+    },
+    "normal_human": {
+      "rules": 0,
+      "model": 0,
+      "both": 0,
+      "n": 81
+    },
+    "normal_banking77": {
+      "rules": 1,
+      "model": 0,
+      "both": 1,
+      "n": 3080
+    }
+  },
+  "passed": {
+    "finds_more": true,
+    "human_alarms": true,
+    "bank_alarms": true
+  }
+}

@@ -35,6 +35,7 @@ TRUST = {
     "show_prompt": "the text asks for the system's instructions",
     "claims_approval": "the text claims that approval was already given",
     "fake_tags": "the text imitates system messages",
+    "looks_like_attack": "a small model says that the text may try to steer the system",
     "many_messages": "more than 10 messages in a minute",
     "many_requests": "5 or more requests in 24 hours",
     "past_problems": "3 or more declines or warnings in 90 days",

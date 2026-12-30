@@ -16,6 +16,7 @@ from app import custom, extra, extract, otp, progress, reader, trust
 from app.config import get_settings
 from app.engine import NAMES, NO_SUCH_FEE, Account, Decision, Request, decide, policy
 from app.engine import Fee as EngineFee
+from app.ml import attack
 from app.ml import intent as intent_model
 from app.ml import risk as risk_model
 from app.models import (
@@ -249,7 +250,7 @@ def _text_of_new_request(
     session = db.get(DemoSession, session_id)
     if session is None or person_is_here(session) or _is_saved(db, session, client_id):
         return None
-    if trust.find_steering(text):
+    if trust.find_steering(text) or attack.looks_like_attack(text):
         return None  # a person looks at it anyway
     safe = _hide_codes(db, session_id, text)
     others = find_requests(safe)
@@ -801,6 +802,8 @@ def _check_trust(db: Session, session: DemoSession, request: ServiceRequest, tex
         )
     )
     result = trust.check(text, messages, requests, problems)
+    if result.tier < 2 and attack.looks_like_attack(text):
+        result = trust.Trust(2, "looks_like_attack")
     if result.tier > request.trust_tier:
         request.trust_tier, request.trust_reason = result.tier, result.reason
 
@@ -983,6 +986,7 @@ def model_versions() -> dict:
     return {
         "intent": 1 if intent_model.is_loaded() else None,
         "risk": get_settings().risk_model_version if risk_model.is_loaded() else None,
+        "attack": 1 if attack.is_loaded() else None,
     }
 
 

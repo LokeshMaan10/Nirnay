@@ -52,7 +52,7 @@ def audit_row(**changes):
     values = {
         "actor": "system",
         "input": {"text": "placeholder"},
-        "model_versions": {"intent": 1, "risk": 2},
+        "model_versions": {"intent": 1, "risk": 2, "attack": 1},
         "policy_version": "1.0",
         "tier": 0,
         "outcome": "approved",

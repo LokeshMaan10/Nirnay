@@ -16,6 +16,7 @@ from app import limits, ml, reader, review
 from app.config import get_settings
 from app.db import get_db, get_engine
 from app.main import app
+from app.ml import attack
 from app.ml import intent as intent_model
 from app.models import AuditLog, Card, Customer, Fee, ServiceRequest
 from app.profiles import PROFILES
@@ -208,7 +209,7 @@ class Chat:
 
 @pytest.fixture
 def start(client, customers):
-    if not intent_model.is_loaded():
+    if not (intent_model.is_loaded() and attack.is_loaded()):
         ml.load_models()
     return lambda profile: Chat(client, customers[profile])
 
@@ -216,7 +217,7 @@ def start(client, customers):
 @pytest.fixture
 def build(client, customers):
     """Start a chat as a built customer: build(fee="late fee", amount=300, charged=5)."""
-    if not intent_model.is_loaded():
+    if not (intent_model.is_loaded() and attack.is_loaded()):
         ml.load_models()
     return lambda **chosen: Chat(client, chosen={**JUST_JOINED, **chosen})
 
