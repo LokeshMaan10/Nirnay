@@ -13,6 +13,8 @@ fixed version has not been tested on new cases yet.
 
 ## Results at a glance
 
+The [evaluation report](docs/evaluation-report.md) explains how these numbers were measured and what is still unknown.
+
 | What | Result | Details |
 |---|---|---|
 | Approved, but nothing should have been (false autonomy) | **3 of 142** (old version: 2 of 142) | [Second test](#second-test-200-cases-written-by-ai) |

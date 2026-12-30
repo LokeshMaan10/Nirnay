@@ -2,10 +2,10 @@
 
 **What it is.** TF-IDF word features with logistic regression. It sorts a customer's message into fee refund, card
 replacement, limit increase or other, with a confidence. Files: `models/intent.joblib`, `models/intent.json`.
-Date: 28 December 2026. Not connected to the chat yet.
+Date: 28 December 2026. Used in the chat since 29 December 2026.
 
 **What it is for.** Choosing which of the three request types to handle. An action predicted with confidence below
-0.70 should lead to a question instead of an action.
+0.70 leads to a question instead of an action.
 
 **What it must not be used for**
 - Acting on a request by itself: rules and checks come after it

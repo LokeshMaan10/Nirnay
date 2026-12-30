@@ -39,6 +39,8 @@ only a **proxy** for the risk of a higher card limit.
 | **LightGBM (version 1)** | **0.753 (0.745 to 0.761)** | **0.240 (0.228 to 0.253)** |
 
 - LightGBM's lead over logistic regression: 0.0081 ROC-AUC (0.0058 to 0.0104). Small but reliable.
+- **A rule was changed after a result.** The first rule asked for a lead of 0.01 on validation. LightGBM reached 0.0071, and the
+  rule was lowered to 0.005 before more features were tried. The final lead would still have failed the first rule.
 - Combining it with other models did not help: a stack of three scored 0.7528 against 0.7529.
 - Calibration: in 10 equal groups, the average prediction is at most 0.61 percentage points from the real default rate.
 
