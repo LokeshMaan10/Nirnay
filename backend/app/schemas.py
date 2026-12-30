@@ -394,3 +394,4 @@ class HealthResponse(BaseModel):
     models: dict[str, str]
     reader: str  # on or off
     agent: str  # langgraph or off: who runs the steps of a message. Both do the same
+    memory_mb: dict[str, int]  # now and peak; empty on a system that doesn't say it

@@ -136,7 +136,7 @@ Their text is not in git. Without it Nirnay only knows its own policy. Once, on 
 
 ### LangGraph
 
-Off unless `AGENT_LAYER` is `langgraph` in Render. Look at **Metrics > Memory** first: it needs about 40 MB more. `/health`
+Off unless `AGENT_LAYER` is `langgraph` in Render. Look at `memory_mb` in `/health` first (Render shows memory only on paid plans): it needs about 40 MB more. `/health`
 shows `"agent":"langgraph"` when it runs. The chat behaves the same with and without it.
 
 ## 7. Switch something off, or go back
