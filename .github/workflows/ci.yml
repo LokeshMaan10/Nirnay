@@ -65,7 +65,12 @@ jobs:
       - name: The same tests of the chat, with LangGraph running the steps
         env:
           AGENT_LAYER: langgraph
-        run: pytest -q -m db
+        run: |
+          # A fresh database: the answers that the tests above have saved would be used again.
+          psql "$DATABASE_URL" -c "CREATE DATABASE agent"
+          export DATABASE_URL=postgresql://ci:ci@localhost:5432/agent
+          alembic upgrade head
+          pytest -q -m db
       - name: The demo customers can be added twice
         run: |
           python scripts/seed_demo_customers.py
