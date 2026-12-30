@@ -177,7 +177,7 @@ def test_an_open_code_goes_to_the_person_and_stops_working(start, understand, re
     assert look(chat)["person_here"] is True
     reviewer.act(second.id, "approve")
     assert look(chat)["person_here"] is False and talk(chat)[-1] == ("assistant", BACK)
-    assert chat.view["ending"]["text"].startswith("A person approved your request.")
+    assert chat.view["ending"]["text"] == "done"
     assert chat.fees[0].refunded_on is not None
     assert chat.audit[-1].reason == "chat_given_back"
     assert chat.audit[-1].input["why"] == "decision"

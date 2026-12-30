@@ -49,7 +49,7 @@ def test_a_card_reason(start, understand, reviewer):
     assert reviewer.act(number, "approve").json()["outcome"] == "approved"
     assert len(chat.card.replaced_on) == 1
     view = chat.client.get(f"/sessions/{chat.id}").json()
-    assert view["ending"]["text"].startswith("A person approved your request.")
+    assert view["ending"]["text"] == "done"
 
 
 def test_a_fee(start, understand, reviewer):

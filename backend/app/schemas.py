@@ -150,8 +150,8 @@ class StepView(BaseModel):
 
 
 class EndingView(BaseModel):
-    title: str  # Done, Refused, Stopped or Closed
-    text: str  # what Nirnay wrote at the end of this request
+    title: str  # what the request was about
+    text: str  # done, refused, closed by a person ...
 
 
 class ChatsLeft(BaseModel):

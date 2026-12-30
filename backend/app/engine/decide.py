@@ -45,6 +45,8 @@ ASK = {
         "Which credit limit would you like in total? It must be above your current one.",
     ),
 }
+# There is nothing to choose, so asking which fee would have no answer.
+NO_FEES = "I can't see any fee on your card. If you think there is one, you can talk to a person."
 DECLINE = {
     "fee_already_refunded": "This fee has already been refunded.",
     "fee_too_old": f"This fee is more than {policy.FEE_MAX_AGE_DAYS} days old, "
@@ -94,6 +96,8 @@ def decide(
         guess = _likely(request) if thing == "guess" else None
         if guess:
             question = question.format(request=NAMES[guess])
+        if thing == "fee" and not account.fees:
+            question = NO_FEES
         return _decision(
             tier, outcome, "ask_customer", reason, question, asks_for=thing, guess=guess
         )

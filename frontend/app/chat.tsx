@@ -256,11 +256,8 @@ export default function Chat() {
         )}
 
         {session.ending && (
-          <p className={`ending ${session.ending.title === "Done" ? "good" : ""}`}>
-            {!session.ending.text.startsWith(session.ending.title) && (
-                <strong>{session.ending.title}: </strong>
-              )}
-              {session.ending.text}
+          <p className={session.ending.text === "done" ? "ending good" : "ending"}>
+            <strong>{session.ending.title}:</strong> {session.ending.text}
           </p>
         )}
         {personHere && (

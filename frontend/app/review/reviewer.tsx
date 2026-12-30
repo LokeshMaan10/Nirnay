@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError,
   changeChat,
@@ -51,8 +51,9 @@ export default function Reviewer() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const signOut = useCallback(() => setToken(null), []);
 
-  if (token) return <Queue token={token} onSignOut={() => setToken(null)} />;
+  if (token) return <Queue token={token} onSignOut={signOut} />;
   return (
     <form
       className="box narrow"
@@ -98,7 +99,7 @@ function Queue({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   const [stats, setStats] = useState<Stats | null>(null);
   const [loadedAt, setLoadedAt] = useState(0);
   const [open, setOpen] = useState<ReviewDetail | null>(null);
-  const [refresh, setRefresh] = useState(0);
+  const [refresh, setRefresh] = useState(0); // counts up to load the queue again
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -110,7 +111,9 @@ function Queue({ token, onSignOut }: { token: string; onSignOut: () => void }) {
         setLoadedAt(Date.now());
       })
       .catch((e: Error) => {
-        if (!ignore) setError(e.message);
+        if (ignore) return;
+        if (e instanceof ApiError && e.status === 401) onSignOut();
+        else setError(e.message);
       });
     void getStats(token).then((now) => {
       if (!ignore) setStats(now);
@@ -118,7 +121,10 @@ function Queue({ token, onSignOut }: { token: string; onSignOut: () => void }) {
     return () => {
       ignore = true;
     };
-  }, [token, refresh]);
+  }, [token, refresh, onSignOut]);
+
+  // The queue and the counters stay fresh by themselves. The open request is not touched.
+  useNews(() => setRefresh((n) => n + 1), false, 0);
 
   function fail(e: unknown) {
     if (e instanceof ApiError && e.status === 401) onSignOut(); // the 8 hours are over
@@ -641,8 +647,22 @@ function Decide(props: {
   useEffect(() => reasonsRef.current?.focus(), [declining]); // the pressed button is gone
   const message = reasons.find((r) => r.key === reason)?.message;
   const labels = { approve: "Approve", decline: "Decline", close: "Close with this note" };
+  const [problem, setProblem] = useState<string | null>(null);
+  const noteRef = useRef<HTMLTextAreaElement>(null);
 
+  // Every button is active from the start: a grey one would push towards the others.
   async function send(action: string, declineReason?: string) {
+    if (action === "decline" && !declineReason) {
+      setProblem("Please choose a reason first.");
+      reasonsRef.current?.focus();
+      return;
+    }
+    if (!note.trim()) {
+      setProblem("Please write a note first.");
+      noteRef.current?.focus();
+      return;
+    }
+    setProblem(null);
     setBusy(true);
     await props.onDecide({ action, note: note.trim(), decline_reason: declineReason });
     setBusy(false);
@@ -658,12 +678,22 @@ function Decide(props: {
       </p>
       {request.obstacle && <p className="error">Approving is not possible: {request.obstacle}.</p>}
       <label htmlFor="note">Note (required, only for the bank)</label>
+      {problem && (
+        <p className="error" role="alert" id="note-problem">
+          {problem}
+        </p>
+      )}
       <textarea
+        ref={noteRef}
+        aria-describedby={problem ? "note-problem" : undefined}
         id="note"
         rows={2}
         maxLength={2000}
         value={note}
-        onChange={(e) => setNote(e.target.value)}
+        onChange={(e) => {
+          setNote(e.target.value);
+          setProblem(null);
+        }}
       />
       {declining ? (
         <fieldset ref={reasonsRef} tabIndex={-1}>
@@ -675,7 +705,10 @@ function Decide(props: {
                 name="reason"
                 value={r.key}
                 checked={reason === r.key}
-                onChange={() => setReason(r.key)}
+                onChange={() => {
+                  setReason(r.key);
+                  setProblem(null);
+                }}
               />
               {r.message.replace(DECLINED, "")}
             </label>
@@ -689,12 +722,15 @@ function Decide(props: {
           <p className="buttons">
             <button
               type="button"
-              disabled={busy || !note.trim() || !reason}
+              disabled={busy}
               onClick={() => void send("decline", reason ?? undefined)}
             >
               Decline and send this message
             </button>
-            <button type="button" className="quiet" onClick={() => setDeclining(false)}>
+            <button type="button" className="quiet" onClick={() => {
+                setDeclining(false);
+                setProblem(null);
+              }}>
               Back
             </button>
           </p>
@@ -708,12 +744,12 @@ function Decide(props: {
                 key={action}
                 type="button"
                 className="quiet"
-                disabled={
-                  busy ||
-                  (!asksReason && !note.trim()) ||
-                  (action === "approve" && request.obstacle !== null)
-                }
-                onClick={() => (asksReason ? setDeclining(true) : void send(action))}
+                disabled={busy || (action === "approve" && request.obstacle !== null)}
+                onClick={() => {
+                  if (!asksReason) return void send(action);
+                  setProblem(null);
+                  setDeclining(true);
+                }}
               >
                 {labels[action]}
               </button>

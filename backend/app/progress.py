@@ -3,15 +3,10 @@
 It only reads what is saved with the request. The page draws the steps and guesses nothing.
 """
 
-import uuid
-
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-
 from app.engine import NO_SUCH_FEE, Account, policy
 from app.engine.decide import ASK
-from app.models import AuditLog, Message, ServiceRequest
-from app.schemas import EndingView, StepView
+from app.models import ServiceRequest
+from app.schemas import StepView
 
 # done has a tick; now is where it stands; todo comes later; missed was never finished;
 # ended is an end without a tick (refused, stopped or closed).
@@ -99,32 +94,11 @@ def steps(request: ServiceRequest | None) -> list[StepView]:
     return [*first, step("Stopped by you", "ended")]
 
 
-def ending(
-    db: Session, conversation_id: uuid.UUID, request: ServiceRequest | None
-) -> EndingView | None:
-    """The end of the newest request: its own message, also when another request got news later."""
+def ending(request: ServiceRequest | None) -> str | None:
+    """How the newest request ended, in a few words. The whole answer is in the chat."""
     if request is None or request.waiting_for is not None:
         return None
-    # The message and the last audit row are saved together, so they have the same time.
-    ended_at = (
-        select(AuditLog.created_at)
-        .where(AuditLog.request_id == request.id, AuditLog.outcome == request.outcome)
-        .order_by(AuditLog.id.desc())
-        .limit(1)
-        .scalar_subquery()
-    )
-    text = db.scalar(
-        select(Message.text)
-        .where(
-            Message.conversation_id == conversation_id,
-            Message.role == "assistant",
-            Message.created_at == ended_at,
-            Message.text != "Nirnay is back. You can write a new request.",
-        )
-        .order_by(Message.id.desc())
-        .limit(1)
-    )
-    if text is None:
-        return None
-    titles = {"approved": "Done", "declined": "Refused", "closed": "Closed"}
-    return EndingView(title=titles.get(request.outcome, "Stopped"), text=text)
+    if request.outcome == "approved":
+        return "done"
+    word = {"declined": "refused", "closed": "closed"}.get(request.outcome, "stopped")
+    return f"{word} by a person" if request.review_note is not None else word

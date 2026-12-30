@@ -28,7 +28,7 @@ def test_a_refund_with_a_yes(start, understand):
     assert chat.view["ending"] is None
     chat.press("yes")
     assert line(chat.view) == f"{ALL_DONE}, Your OK done, Done done"
-    assert chat.view["ending"] == {"title": "Done", "text": chat.reply}
+    assert chat.view["ending"] == {"title": "Fee refund", "text": "done"}
 
 
 def test_a_refund_with_a_code(start, understand):
@@ -83,13 +83,13 @@ def test_a_missing_detail(start, understand, intent, profile, text, kind):
 
 
 @pytest.mark.parametrize(
-    ("action", "last", "title"),
+    ("action", "last", "end"),
     [
-        ("approve", "Decided done", "Done"),
-        ("decline", "Refused by a person ended", "Refused"),
+        ("approve", "Decided done", "done"),
+        ("decline", "Refused by a person ended", "refused by a person"),
     ],
 )
-def test_with_a_person(start, understand, reviewer, action, last, title):
+def test_with_a_person(start, understand, reviewer, action, last, end):
     understand("fee_refund")
     chat = start("large_fee")
     chat.say("refund the annual fee")
@@ -98,7 +98,7 @@ def test_with_a_person(start, understand, reviewer, action, last, title):
     reviewer.act(chat.requests[0].id, action, decline_reason=reason)
     view = chat.client.get(f"/sessions/{chat.id}").json()
     assert line(view) == f"{ALL_DONE}, With a person done, {last}"
-    assert view["ending"] == {"title": title, "text": view["messages"][-1]["text"]}
+    assert view["ending"] == {"title": "Fee refund", "text": end}
 
 
 def test_two_requests_are_closed(start, understand, reviewer):
@@ -108,7 +108,11 @@ def test_two_requests_are_closed(start, understand, reviewer):
     assert line(chat.view) == f"{ALL_DONE}, With a person now"
     reviewer.act(chat.requests[0].id, "close")
     view = chat.client.get(f"/sessions/{chat.id}").json()
-    assert line(view).endswith("Closed by a person ended") and view["ending"]["title"] == "Closed"
+    assert line(view).endswith("Closed by a person ended")
+    assert view["ending"] == {
+        "title": "New card and Higher credit limit",
+        "text": "closed by a person",
+    }
 
 
 def test_refused_and_then_a_person(start, understand):
@@ -116,7 +120,8 @@ def test_refused_and_then_a_person(start, understand):
     chat = start("old_fee")
     chat.say("refund the late fee")
     assert line(chat.view) == f"{ALL_DONE}, Refused ended"
-    assert chat.view["ending"]["title"] == "Refused" and "90 days" in chat.view["ending"]["text"]
+    assert chat.view["ending"] == {"title": "Fee refund", "text": "refused"}
+    assert "90 days" in chat.reply  # the whole answer is only in the chat
     chat.press("person")
     assert line(chat.view) == f"{ALL_DONE}, With a person now"
 
@@ -128,7 +133,7 @@ def test_stopped_by_the_customer(start, understand, profile):
     chat.say("refund my fee")
     chat.press("no")
     assert line(chat.view) == f"{ALL_DONE}, Stopped by you ended"
-    assert chat.view["ending"] == {"title": "Stopped", "text": chat.reply}
+    assert chat.view["ending"] == {"title": "Fee refund", "text": "stopped"}
 
 
 def test_three_wrong_codes(start, understand):
@@ -153,7 +158,7 @@ def test_the_newest_request_counts_and_keeps_its_own_ending(start, understand, r
     # News about the older request comes last in the chat, but is not the end of the newest.
     reviewer.act(chat.requests[0].id, "decline", decline_reason="fee_correct")
     view = chat.client.get(f"/sessions/{chat.id}").json()
-    assert view["ending"] == ending != view["messages"][-1]["text"]
+    assert view["ending"] == ending == {"title": "New card", "text": "done"}
     assert line(view).endswith("Done done")
 
 

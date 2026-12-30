@@ -24,10 +24,12 @@ fixed version has not been tested on new cases yet.
 
 The 200 cases were written by AI (new version, customer only types), and the version fixed after this test is not tested on new cases.
 The owner's own 100 cases are in the [first test](#first-test-the-100-end-to-end-cases).
+All results of the whole system belong to versions before policy 1.2, so before Nirnay asked extra
+questions and before a person could join the chat. The new flow is not tested on new cases yet.
 
 ## What it does
 
-Bank policy, version 1.1:
+Bank policy, version 1.2 (no amount or number of days changed since 1.1, only the order for blocked cards):
 
 | Request | Result |
 |---|---|
@@ -39,7 +41,8 @@ Bank policy, version 1.1:
 | New card: details stolen, a recent new address, or 2 new cards in 12 months | A person decides |
 | Higher credit limit | A person always decides, and sees the risk band and its reasons |
 | Two or more different requests at once, for example a refund and a stolen card (new in 1.1) | A person looks at all of them |
-| Frozen card, or a message that tries to steer the system | A person decides |
+| Frozen card, or one under fraud review | Nirnay only asks for missing details, then a person decides (the questions are new in 1.2) |
+| A message that tries to steer the system | A person decides |
 
 - **Rules decide, models don't.** The intent model finds out what the customer wants, and the
   risk model supports the reviewer. The rules are plain Python in `backend/app/engine/`.
@@ -47,6 +50,11 @@ Bank policy, version 1.1:
   request: "Do you want a fee refund?". A yes only chooses the type. The refund itself still needs
   its own yes or code. Words in a message can lead to a question or a person, never to an action.
 - **Unclear things are asked once,** then a person takes over.
+- **Up to two extra questions for the person.** The request is in the queue first, so the customer
+  can leave at any time. The reviewer sees the answers as "not checked". No rule, no model and no
+  queue order reads them.
+- **A person can take over the chat.** Then Nirnay is silent, until the person gives the chat back or
+  writes nothing for 15 minutes. Words in the chat never approve anything, only the decision buttons do.
 - **One change at a time.** Before acting, the account is locked, read again and decided again,
   so two clicks at the same moment can't refund twice.
 - **Every step is in an audit log** that the database itself refuses to change or delete.
@@ -66,7 +74,8 @@ two are counted in memory, so a restart clears them. This does not stop a real a
 - **Pages** (`frontend/`): a Next.js chat page, and a reviewer page at `/review`.
   The reviewer sees the facts of the request, the bank's rules with the real values, and what
   approving would do, but no recommendation. A declined customer gets a reason from a fixed list;
-  the reviewer's own note stays private. Income and debt are shown only for limit increases.
+  the reviewer's own note stays private. The reviewer can fill in a detail that is missing, but
+  can't change what the customer said. Income and debt are shown only for limit increases.
 - **Data analysis** (`analysis/`): what is linked to loan default in the Home
   Credit data, in two notebooks: [SQL queries](analysis/01_sql.ipynb) and
   [EDA with two hypothesis tests](analysis/02_eda.ipynb).

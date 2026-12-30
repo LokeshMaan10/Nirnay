@@ -254,3 +254,22 @@ def test_built_customers_count_for_the_limit(client, customers, monkeypatch):
     monkeypatch.setattr(limits.sessions, "count", 10)
     codes = [client.post("/sessions", json={"custom": JUST_JOINED}).status_code for _ in range(11)]
     assert codes == [201] * 10 + [429]
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("status", ["active", "frozen"])
+@pytest.mark.parametrize("text", ["refund my late fee", "I want a fee refund"])
+def test_a_card_without_any_fee(build, understand, reviewer, status, text):
+    """Asking which fee is meant would have no answer."""
+    understand("fee_refund")
+    chat = build(status=status)
+    chat.say(text)
+    assert chat.reply == (
+        "I can't see any fee on your card. If you think there is one, you can talk to a person."
+    )
+    assert [b["label"] for b in chat.prompt["buttons"]] == ["Talk to a person"]
+    assert (chat.requests[0].tier, chat.requests[0].outcome) == (3, "needs_info")
+    chat.press("person")
+    body = reviewer.open(chat.requests[0].id)
+    assert body["missing"] is None and body["buttons"] == ["close"]
+    assert body["to_check"][-1] == "There is no fee on this card, so this can only be closed."

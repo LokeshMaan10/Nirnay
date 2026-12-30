@@ -10,6 +10,7 @@ from app.models import Card, DemoSession, Message, ServiceRequest
 from app.schemas import (
     ButtonView,
     CardView,
+    EndingView,
     ExtraView,
     FeeView,
     MessageView,
@@ -51,6 +52,7 @@ def session_view(db: Session, session_id: uuid.UUID) -> SessionResponse:
         .order_by(ServiceRequest.id)
     ).all()
     newest = requests[-1] if requests else None
+    end = progress.ending(newest)
     return SessionResponse(
         session_id=session_id,
         customer=service.customer_label(db, session),
@@ -66,7 +68,7 @@ def session_view(db: Session, session_id: uuid.UUID) -> SessionResponse:
         prompt=None if here else _prompt(requests, account),
         waiting_for_person=[title(r) for r in requests if r.waiting_for == "human"],
         progress=progress.steps(newest),
-        ending=progress.ending(db, session.conversation_id, newest),
+        ending=EndingView(title=title(newest), text=end) if end else None,
         person_here=here,
         extra=_extra(requests),
     )
