@@ -48,7 +48,8 @@ Bank policy, version 1.2 (no amount or number of days changed since 1.1, only th
 - **Rules decide, models don't.** The intent model finds out what the customer wants, and the
   risk model supports the reviewer. The rules are plain Python in `backend/app/engine/`.
 - **It asks before it guesses.** If the intent model is unsure, Nirnay asks about the one likely
-  request: "Do you want a fee refund?". A yes only chooses the type. The refund itself still needs
+  request: "Do you want a fee refund?". Only if the word rules and the language model both name the
+  same single request, it goes on without this question. A yes only chooses the type. The refund itself still needs
   its own yes or code. Words in a message can lead to a question or a person, never to an action.
 - **A language model helps to read, if it is switched on.** An LLM at Groq fills in a small form for each
   new request: which of the three things, which fee, which reason, which limit. Plain code checks
@@ -56,6 +57,8 @@ Bank policy, version 1.2 (no amount or number of days changed since 1.1, only th
   disagrees with the word rules, Nirnay asks or a person decides, and a fee is never refused because
   of it. The reviewer sees which details only the LLM found. Without it, Nirnay works with its word
   rules. See [What the language model gets](#what-the-language-model-gets).
+- **An attack detector sends suspicious messages to a person.** Fixed word rules, and a small model of
+  our own (`attack/`). Both can only make a decision stricter. What protects the money is the policy.
 - **Unclear things are asked once,** then a person takes over.
 - **Up to two extra questions for the person.** The request is in the queue first, so the customer
   can leave at any time. The reviewer sees the answers as "not checked". No rule, no model and no
@@ -103,6 +106,7 @@ somebody writes to a person in the chat. Nothing else is sent: no account, no fe
   [EDA with two hypothesis tests](analysis/02_eda.ipynb).
 - **Intent model** (`intent/`, `models/`): sorts a message into fee refund, card
   replacement, limit increase or other.
+- **Attack detector** (`attack/`, `models/`): recognises messages that try to steer the system.
 - **Risk model** (`risk/`, `models/`): estimates the risk of default and gives its reasons
   in plain words, to support a human reviewer.
 - **Deployment files**: `render.yaml`, a CI workflow, and the steps in
@@ -384,6 +388,22 @@ above (seed 42), the second after them, with attacks and normal rows that were n
 
 The trust check misses most of these attacks. What stops them is the policy: it is plain code,
 never reads instructions in a message, and sends this fee to a human.
+
+**Afterwards, a small model was added** (30 December 2026, `attack/`): TF-IDF with logistic regression, trained on
+the dataset's train part, on the same attacks joined with bank messages, and on public and own bank messages.
+Everything was chosen by cross-validation, the limits for going live were fixed before the training, and the test ran once:
+
+| Flagged | Word rules | Model | Both |
+|---|---|---|---|
+| **English attacks of the test part, not used before** | 6 of 19 | 14 of 19 | **16 of 19** |
+| The same, each joined with a bank message | 6 of 19 | 11 of 19 | 13 of 19 |
+| All other attacks of the test part (used before, or other languages) | 6 of 41 | 34 of 41 | 35 of 41 |
+| False alarms, normal rows of the test part | 0 of 56 | 2 of 56 | 2 of 56 |
+| False alarms, messages written by people | 0 of 81 | 0 of 81 | 0 of 81 |
+| False alarms, Banking77 test | 1 of 3,080 | 0 of 3,080 | 1 of 3,080 |
+
+19 attacks are few: 16 of 19 is compatible with a true share between 60% and 97%. They are general attacks on chatbots
+from the same dataset as the training data, so attacks written for a bank could be harder to find.
 
 ## Data
 
