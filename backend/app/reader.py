@@ -213,6 +213,23 @@ def check(content: str, message: str, model: str = "") -> Reading:
     )
 
 
+def form_in(response: httpx.Response) -> str | None:
+    """The form in Groq's answer. Groq sometimes refuses its own answer, because the model left out
+    an empty field, and sends the text along. Then a missing field counts as empty, and check()
+    is as strict as always. None: there is no form."""
+    body = response.json()
+    if response.status_code == 200:
+        return body["choices"][0]["message"]["content"]
+    if response.status_code != 400 or body["error"].get("code") != "json_validate_failed":
+        return None
+    form = json.loads(body["error"]["failed_generation"])
+    if not isinstance(form, dict) or not isinstance(form.get("quotes"), dict):
+        return None
+    empty = dict.fromkeys(BELONGS_TO)  # not the requests: without them it is no answer
+    form["quotes"] = {**dict.fromkeys(Quotes.model_fields), **form["quotes"]}
+    return json.dumps({**empty, **form})
+
+
 # ---------- limits and memory, gone after a restart ----------
 
 _guard = threading.Lock()
@@ -311,8 +328,8 @@ def _ask(text: str, visitor: str) -> Answer:
                     _not_before[model] = time.monotonic() + _wait(response)
             else:
                 worst = FAILED
-            if response.status_code == 200:
-                content = response.json()["choices"][0]["message"]["content"]
+            content = form_in(response) if response.status_code in (200, 400) else None
+            if content is not None:
                 reading = check(content, text, model)
                 ms = round((time.monotonic() - started) * 1000)
                 log.info("Reader: %s, used, %d ms", model, ms)

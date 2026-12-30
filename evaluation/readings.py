@@ -75,8 +75,11 @@ class Readings:
                         else:
                             time.sleep(wait)
                         continue
-                    response.raise_for_status()
-                    content = response.json()["choices"][0]["message"]["content"]
+                    if response.status_code != 400:
+                        response.raise_for_status()
+                    content = self.reader.form_in(response)
+                    if content is None:
+                        response.raise_for_status()
                     self.reader.check(content, text, model)
                     return {"model": model, "content": content, "milliseconds": ms}
                 except Exception as exc:  # only its type, never the message

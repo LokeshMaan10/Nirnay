@@ -173,6 +173,47 @@ def test_failures(groq, reply):
     assert groq.models == [BIG, SMALL]  # one try each
 
 
+def refused(form, code="json_validate_failed"):
+    text = form if isinstance(form, str) else json.dumps(form)
+    error = {"message": "does not match", "code": code, "failed_generation": text}
+    return httpx.Response(400, json={"error": error})
+
+
+def test_a_refused_answer_without_an_empty_field_is_used(groq):
+    """What Groq really sent on 30 December 2026: only an empty quote was missing."""
+    quotes = {name: quote for name, quote in GOOD["quotes"].items() if name != "new_limit"}
+    form = {name: value for name, value in GOOD.items() if name != "card_reason"}
+    groq.reply = refused({**form, "quotes": quotes})
+    answered = reader.read(TEXT, "v")
+    assert (answered.status, answered.reading.requests) == ("used", ("fee_refund",))
+    assert groq.models == [BIG]  # no second call
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        refused(GOOD, code="something_else"),
+        refused("not json"),
+        refused("[]"),
+        refused({**GOOD, "quotes": None}),
+        refused({**GOOD, "more": 1}),
+        refused({**GOOD, "fee_amount": "300"}),
+        refused({name: value for name, value in GOOD.items() if name != "requests"}),
+        httpx.Response(400, json={"error": {"code": "json_validate_failed"}}),
+        httpx.Response(400, json={}),
+        httpx.Response(400, content=b"not json"),
+    ],
+)
+def test_other_refused_answers_are_thrown_away(groq, reply):
+    groq.reply = reply
+    assert reader.read(TEXT, "v").reading is None
+
+
+def test_a_refused_answer_is_checked_like_any_other(groq):
+    groq.reply = refused({**GOOD, "fee_amount": 9000})
+    assert reader.read(TEXT, "v").reading.fee_amount is None
+
+
 def test_a_slow_answer_is_not_waited_for(groq, monkeypatch):
     monkeypatch.setattr(reader, "SECONDS", 0.4)
     monkeypatch.setattr(reader, "SECONDS_FIRST", 0.2)
