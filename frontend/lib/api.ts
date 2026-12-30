@@ -38,6 +38,7 @@ export type ChatSession = {
   person_here?: boolean;
   /** A question for the person who decides. The request is in the queue already. */
   extra?: { question: string; number: number; of: number; buttons: Button[] } | null;
+  reader_on?: boolean; // new requests are read by a language model
 };
 export type Step = { label: string; state: "done" | "now" | "todo" | "missed" | "ended" };
 

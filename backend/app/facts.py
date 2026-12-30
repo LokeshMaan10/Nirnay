@@ -151,10 +151,11 @@ def limit_change(lines: list[FactView]) -> LimitChange | None:
     values = {line.label: line.value for line in lines}
     if "Difference" not in values:
         return None  # no new limit is known
-    now = values["Limit now"].removesuffix(" rupees")
+    now, wanted = values["Limit now"].removesuffix(" rupees"), values["Limit wanted"]
+    times = values["Difference"].partition(" rupees, ")[2]
     return LimitChange(
-        text=f"{now} → {values['Limit wanted']}",
-        times=values["Difference"].partition(" rupees, ")[2],
+        text=f"{now} → {wanted.removesuffix(READ)}",
+        times=times + READ if wanted.endswith(READ) else times,  # in the small line below
     )
 
 

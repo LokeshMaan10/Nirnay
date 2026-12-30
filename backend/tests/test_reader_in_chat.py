@@ -181,6 +181,8 @@ def test_only_the_llm_has_the_detail(start, understand, reads, reviewer):
     body = reviewer.open(request.id)
     facts = {line["label"]: line["value"] for line in body["summary"]}
     assert facts["Limit wanted"] == "90,000 rupees (read by the language model)"
+    assert body["limit_change"]["text"] == "50,000 → 90,000 rupees"
+    assert body["limit_change"]["times"].endswith("as high (read by the language model)")
     assert "Kind of request" not in facts and "Read the conversation" in body["to_check"][0]
     assert chat.card.credit_limit == 50_000
     assert reviewer.act(request.id, "approve").status_code == 200
@@ -460,3 +462,10 @@ def test_a_direct_call_without_an_answer(start, understand):
         service.handle(db, uuid.UUID(chat.id), uuid.uuid4(), "refund my late fee")
         db.commit()
     assert "reader" not in chat.audit[0].input
+
+
+def test_the_page_knows_if_the_llm_is_on(start, groq, monkeypatch):
+    chat = start("small_fee")
+    assert chat.view["reader_on"] is True and groq.requests == []
+    monkeypatch.setattr(reader.get_settings(), "llm_reader", "off")
+    assert start("small_fee").view["reader_on"] is False

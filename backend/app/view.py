@@ -5,7 +5,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import extra, otp, progress, service
+from app import extra, otp, progress, reader, service
 from app.models import Card, DemoSession, Message, ServiceRequest
 from app.schemas import (
     ButtonView,
@@ -73,6 +73,7 @@ def session_view(db: Session, session_id: uuid.UUID) -> SessionResponse:
         ending=EndingView(title=title(newest), text=end) if end else None,
         person_here=here,
         extra=_extra(requests),
+        reader_on=reader.is_on(),
     )
 
 

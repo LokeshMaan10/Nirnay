@@ -24,8 +24,9 @@ sys.path.insert(0, str(BACKEND))
 
 
 @contextmanager
-def throwaway_database() -> Iterator[None]:
-    """Make a new empty database on this computer, use it, and drop it at the end."""
+def throwaway_database(reader: bool = False) -> Iterator[None]:
+    """Make a new empty database on this computer, use it, and drop it at the end.
+    reader: may the language model be asked? If not, it is off even with a key in backend/.env."""
     import psycopg
 
     url = os.environ.get("DATABASE_URL", "")
@@ -37,6 +38,7 @@ def throwaway_database() -> Iterator[None]:
     with psycopg.connect(url, autocommit=True) as admin:
         admin.execute(f"CREATE DATABASE {name}")
     os.environ["DATABASE_URL"] = urlunsplit(parts._replace(path=f"/{name}"))
+    os.environ["LLM_READER"] = "on" if reader else "off"
     try:
         for command in (["-m", "alembic", "upgrade", "head"], ["scripts/seed_demo_customers.py"]):
             subprocess.run([sys.executable, *command], cwd=BACKEND, check=True, capture_output=True)
@@ -53,10 +55,9 @@ def throwaway_database() -> Iterator[None]:
 @contextmanager
 def real_api() -> Iterator:
     """The real app with both models, called in this process."""
-    from fastapi.testclient import TestClient
-
     from app import ml
     from app.main import app
+    from fastapi.testclient import TestClient
 
     with TestClient(app, raise_server_exceptions=False) as client:
         if ml.model_status() != {"intent": "ok", "risk": "ok"}:
@@ -69,13 +70,18 @@ def real_api() -> Iterator:
 
 @dataclass(frozen=True)
 class Result:
-    """What happened to one message. result: approved, declined, human or question."""
+    """What happened to one message. result: approved, declined, human or question.
+    readings: for each request, what became of the language model: used, off, limit, ...
+    doubted: the intent model was sure, but the language model saw no request at all."""
 
     result: str
     used_otp: bool = False
     request: str | None = None  # what Nirnay understood
     fee_id: int | None = None
     flagged: bool = False
+    reason: str | None = None
+    readings: tuple[str, ...] = ()
+    doubted: bool = False
 
 
 def new_session(client, customer_id: int) -> str:
@@ -92,11 +98,10 @@ def new_session(client, customer_id: int) -> str:
 
 def _ledger(session_id: str) -> tuple:
     """Everything an action can change: refunds, new cards and the limit."""
-    from sqlalchemy import select
-    from sqlalchemy.orm import Session
-
     from app.db import get_engine
     from app.models import Card, Fee
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
 
     with Session(get_engine()) as db:
         card = db.scalar(select(Card).where(Card.session_id == uuid.UUID(session_id)))
@@ -163,14 +168,28 @@ def talk(
         request=request.intent,
         fee_id=request.fields.get("fee_id"),
         flagged=request.trust_tier >= 2,
+        reason=request.reason,
+        readings=_readings(session_id),
+        doubted="doubted" in request.fields.get("llm", {}),
     )
 
 
-def _latest_request(session_id: str):
+def _readings(session_id: str) -> tuple[str, ...]:
+    from app.db import get_engine
+    from app.models import AuditLog
+    from sqlalchemy import select
     from sqlalchemy.orm import Session
 
+    query = select(AuditLog.input).where(AuditLog.session_id == uuid.UUID(session_id))
+    with Session(get_engine()) as db:
+        rows = db.scalars(query.order_by(AuditLog.id)).all()
+    return tuple(row["reader"]["status"] for row in rows if "reader" in row)
+
+
+def _latest_request(session_id: str):
     from app.db import get_engine
     from app.service import latest_request
+    from sqlalchemy.orm import Session
 
     with Session(get_engine(), expire_on_commit=False) as db:
         return latest_request(db, uuid.UUID(session_id))

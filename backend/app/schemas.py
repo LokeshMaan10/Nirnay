@@ -173,6 +173,7 @@ class SessionResponse(BaseModel):
     ending: EndingView | None
     person_here: bool  # a person answers, and Nirnay is silent
     extra: ExtraView | None  # not part of prompt, because the request itself waits for a person
+    reader_on: bool  # new requests are sent to a language model, and the page must say so
 
 
 # ---------- reviewer page ----------

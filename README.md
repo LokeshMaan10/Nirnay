@@ -25,7 +25,8 @@ fixed version has not been tested on new cases yet.
 The 200 cases were written by AI (new version, customer only types), and the version fixed after this test is not tested on new cases.
 The owner's own 100 cases are in the [first test](#first-test-the-100-end-to-end-cases).
 All results of the whole system belong to versions before policy 1.2, so before Nirnay asked extra
-questions and before a person could join the chat. The new flow is not tested on new cases yet.
+questions, before a person could join the chat, and before a language model helped to read messages.
+The new flow is not tested on new cases yet.
 
 ## What it does
 
@@ -49,6 +50,12 @@ Bank policy, version 1.2 (no amount or number of days changed since 1.1, only th
 - **It asks before it guesses.** If the intent model is unsure, Nirnay asks about the one likely
   request: "Do you want a fee refund?". A yes only chooses the type. The refund itself still needs
   its own yes or code. Words in a message can lead to a question or a person, never to an action.
+- **A language model helps to read, if it is switched on.** An LLM at Groq fills in a small form for each
+  new request: which of the three things, which fee, which reason, which limit. Plain code checks
+  every entry: its exact words and its amount must be in the message. The form is only a clue. If it
+  disagrees with the word rules, Nirnay asks or a person decides, and a fee is never refused because
+  of it. The reviewer sees which details only the LLM found. Without it, Nirnay works with its word
+  rules. See [What the language model gets](#what-the-language-model-gets).
 - **Unclear things are asked once,** then a person takes over.
 - **Up to two extra questions for the person.** The request is in the queue first, so the customer
   can leave at any time. The reviewer sees the answers as "not checked". No rule, no model and no
@@ -66,6 +73,21 @@ Bank policy, version 1.2 (no amount or number of days changed since 1.1, only th
 **Protection of the public site is basic:** 30 messages a minute and 10 new chats an hour for
 each address, 500 new chats a day in total, and 5 wrong reviewer passwords a minute. The first
 two are counted in memory, so a restart clears them. This does not stop a real attack.
+
+## What the language model gets
+
+Only the text of a message that begins a new request, and only while the page says "New requests are
+read by an AI service (Groq)". Never a button press, a yes, a code, an answer to a question, or what
+somebody writes to a person in the chat. Nothing else is sent: no account, no fees, no customer number.
+
+- **Removed before sending, and before saving:** e-mail addresses, and numbers of 9 or more digits
+  (cards, phones, accounts).
+- **Not removed:** names, addresses and everything else in words, because no simple rule finds them
+  reliably. That is why the page asks visitors not to type them.
+- **Groq** says that it keeps no messages by default, but may log them for up to 30 days to look into
+  errors or abuse. The setting "Zero Data Retention" stops that; [docs/DEPLOY.md](docs/DEPLOY.md)
+  says where to switch it on.
+- **No message is sent to Gemini.** Its free plan uses messages to improve Google's products.
 
 ## Parts
 
@@ -97,7 +119,7 @@ cd backend
 py -3.11 -m venv .venv
 source .venv/Scripts/activate
 pip install -r requirements.txt -r requirements-dev.txt
-cp .env.example .env        # then put your own Postgres URL in .env, and the two reviewer values
+cp .env.example .env        # then put your own Postgres URL in .env, the two reviewer values, and a Groq key if you have one
 alembic upgrade head
 python scripts/seed_demo_customers.py
 python -m uvicorn app.main:app --port 8000

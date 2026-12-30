@@ -343,8 +343,13 @@ export default function Chat() {
           }}
         >
           <label htmlFor="text">Message</label>
+          <p className="count" id="notice">
+            Demo: please don&apos;t type real names, card numbers or other personal details.
+            {session.reader_on && " New requests are read by an AI service (Groq)."}
+          </p>
           <textarea
             id="text"
+            aria-describedby="notice"
             rows={3}
             maxLength={MAX_LENGTH}
             value={text}

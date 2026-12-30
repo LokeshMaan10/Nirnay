@@ -11,6 +11,7 @@ import pytest
 from app import ml
 from app.ml import intent as intent_model
 from app.ml import risk as risk_model
+from tests.groq import GOOD, answer
 
 sys.path.insert(0, str(ml.REPO / "evaluation"))
 
@@ -358,3 +359,70 @@ def test_run_injection_script(tmp_path):
     assert "used already" in script("run_injection.py", *arguments).stderr
     again = script("run_injection.py", *arguments, "--seed", 43)
     assert "FIRST result" in again.stdout, again.stderr
+
+
+# ---------- with the language model ----------
+
+
+def quiet(monkeypatch):
+    import readings
+
+    monkeypatch.setattr(readings, "PAUSE", 0.0)
+    monkeypatch.setattr(readings.time, "sleep", lambda seconds: None)
+    return readings
+
+
+def test_an_answer_is_saved_and_never_asked_again(groq, monkeypatch, tmp_path):
+    readings = quiet(monkeypatch)
+    text = "pls reverse the late fee of 300 rupees"
+    first = readings.Readings(tmp_path)
+    assert first.ask(text, "v").reading.requests == ("fee_refund",)
+    second = readings.Readings(tmp_path)
+    assert second.ask(text, "v").reading == first.ask(text, "v").reading
+    assert len(groq.requests) == 1
+    summary = second.summary()
+    assert (summary["messages_read"], summary["calls_now"]) == (1, 0)
+    assert summary["from_earlier_runs"] == 1
+
+
+def test_it_stops_at_the_daily_limit(groq, monkeypatch, tmp_path):
+    readings = quiet(monkeypatch)
+    groq.reply = lambda model: answer("", 429, **{"retry-after": "3000"})
+    saved = readings.Readings(tmp_path)
+    assert saved.ask("hello", "v").status == "limit" and saved.is_full
+    assert len(groq.requests) == 2
+    assert saved.ask("hello again", "v").status == "limit" and len(groq.requests) == 2
+
+
+def test_a_short_wait_and_a_failure(groq, monkeypatch, tmp_path):
+    readings = quiet(monkeypatch)
+    replies = [answer("", 429, **{"retry-after": "3"}), answer("", 500), answer(GOOD)]
+    groq.reply = lambda model: replies.pop(0)
+    saved = readings.Readings(tmp_path)
+    assert saved.ask("reverse the late fee, 300 rupees", "v").status == "used"
+    assert saved.failed == 1 and not saved.is_full
+
+
+def test_the_changes_are_named_by_id_only():
+    cases = [{"case_id": "7", "expected_result": "human", "expected_request": "other"}]
+    before = [(common.Result("approved"), None)]
+    after = [(common.Result("human", reason="two_requests", readings=("used",)), None)]
+    [change] = run_cases.changes(cases, before, after)
+    assert (change["case"], change["before"], change["after"]) == (7, "approved", "human")
+    about = run_cases.about_the_reader(cases, before, after)
+    assert about["readings"] == {"used": 1} and about["of_these_expected_human"] == [7]
+
+
+@pytest.mark.db
+def test_the_reader_is_off_without_the_option(monkeypatch):
+    """Also with a key, so an old command never uses up the daily limit."""
+    monkeypatch.setenv("GROQ_API_KEY", "invented")
+    code = (
+        "import common\n"
+        "with common.throwaway_database():\n"
+        "    from app import reader\n"
+        "    print('on' if reader.is_on() else 'off')"
+    )
+    monkeypatch.setenv("PYTHONPATH", str(ml.REPO / "evaluation"))
+    output = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert output.stdout.strip() == "off", output.stderr

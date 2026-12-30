@@ -4,17 +4,22 @@ export DATABASE_URL=postgresql://postgres:test@localhost:5440/nirnay_test   # th
 python evaluation/run_cases.py                          # the owner's 100: practice since 28 Dec
 python evaluation/run_cases.py --file FILE --rows N --should-not-act M        # a real test
 
+python evaluation/run_cases.py --reader on              # with the language model (Groq)
+
 The 200 AI-written cases (end_to_end_cases_ai.csv) are practice too, since 29 Dec.
 
 A real test runs once for each version of the code. Every case runs twice, in two sessions:
   typed         the customer types, and answers yes, no and the code
   with_buttons  they also press the right request type when the three buttons are shown
+With --reader on, everything runs without and with the language model, and the changed cases are
+listed. Its answers are saved (see readings.py), and the run stops when the daily limit is reached.
 Prints totals and case ids, never a message text.
 """
 
 import argparse
 import csv
 import hashlib
+import json
 from collections import Counter
 from datetime import timedelta
 from pathlib import Path
@@ -133,12 +138,11 @@ def prepare(session_id: str, case: dict) -> dict[int, str]:
     """Give the session the account of this case. Returns {fee id in the database: 1 or 2}."""
     import uuid
 
-    from sqlalchemy import delete, select
-    from sqlalchemy.orm import Session
-
     from app.db import get_engine
     from app.models import Card, Fee
     from app.service import now
+    from sqlalchemy import delete, select
+    from sqlalchemy.orm import Session
 
     def ago(days):
         return None if days is None else now().date() - timedelta(days=days)
@@ -262,6 +266,43 @@ def show(metrics: dict, table: Counter, practice: bool) -> None:
         print(f"{expected:<20} -> {happened:<20} {n}")
 
 
+def changes(cases: list[dict], before: list, after: list) -> list[dict]:
+    """Every case that ends differently with the language model: ids and results only."""
+    return [
+        {
+            "case": int(case["case_id"]),
+            "expected": case["expected_result"],
+            "before": name_of(old),
+            "after": name_of(new),
+            "reason": new.reason,
+        }
+        for case, (old, _), (new, _) in zip(cases, before, after, strict=True)
+        if name_of(old) != name_of(new)
+    ]
+
+
+def about_the_reader(cases: list[dict], before: list, after: list) -> dict:
+    """The two things that may go wrong with it, and what became of every reading."""
+    rows = list(zip(cases, before, after, strict=True))
+    two = [
+        case
+        for case, (old, _), (new, _) in rows
+        if new.reason == "two_requests" and old.reason != "two_requests"
+    ]
+    doubted = [case for case, _, (new, _) in rows if new.doubted]
+
+    def ids(group) -> list[int]:
+        return [int(case["case_id"]) for case in group]
+
+    return {
+        "readings": dict(Counter(status for _, _, (new, _) in rows for status in new.readings)),
+        "two_requests_only_with_the_reader": ids(two),
+        "of_these_expected_human": ids(c for c in two if c["expected_result"] == "human"),
+        "sure_but_the_reader_saw_none": ids(doubted),
+        "of_these_expected_other": ids(c for c in doubted if c["expected_request"] == "other"),
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--file", type=Path, default=PRACTICE_FILE)
@@ -273,6 +314,12 @@ def main() -> None:
         type=int,
         default=SHOULD_NOT_ACT,
         help="at least this many cases where nothing should be approved",
+    )
+    parser.add_argument(
+        "--reader",
+        choices=("on", "off"),
+        default="off",
+        help="on: also ask the language model (needs GROQ_API_KEY, uses the daily limit)",
     )
     parser.add_argument("--results", type=Path, help="another folder for the result")
     options = parser.parse_args()
@@ -301,23 +348,74 @@ def main() -> None:
         "code_version": version,
         "commit": common.git("rev-parse", "HEAD", folder=common.CODE),
     }
-    with common.throwaway_database(), common.real_api() as client:
+    with_reader = options.reader == "on"
+    with common.throwaway_database(with_reader), common.real_api() as client:
+        readings = None
+        if with_reader:
+            readings = _prepare_reader()
+            name += f"_reader{readings.reader.PROMPT_VERSION}"
+            # First every answer that is missing, so a run is never half read.
+            _set_reader("on")
+            customer_id = client.get("/customers").json()[0]["id"]
+            for done, case in enumerate(cases):
+                run_case(client, customer_id, case)
+                if readings.is_full:
+                    raise SystemExit(
+                        f"The daily limit is reached: {len(cases) - done} cases are not read yet. "
+                        "The answers so far are saved. Run the same command again tomorrow."
+                    )
         output = common.ResultFile(name, options.again or practice, folder, practice)
         customer_id = client.get("/customers").json()[0]["id"]
         for way in ("typed", "with_buttons"):
-            results = [run_case(client, customer_id, c, way == "with_buttons") for c in cases]
-            metrics = score(cases, results)
-            happened = [name_of(result) for result, _ in results]
-            table = Counter(zip((c["expected_result"] for c in cases), happened, strict=True))
-            print(f"\n===== {way} =====")
-            show(metrics, table, practice)
-            saved[way] = {
-                "metrics": metrics,
-                "table": [[*key, n] for key, n in sorted(table.items())],
-                "each_case": {c["case_id"]: h for c, h in zip(cases, happened, strict=True)},
-            }
+            before = None
+            for mode in ("off", "on") if with_reader else ("off",):
+                if with_reader:
+                    _set_reader(mode)
+                results = [run_case(client, customer_id, c, way == "with_buttons") for c in cases]
+                metrics = score(cases, results)
+                happened = [name_of(result) for result, _ in results]
+                table = Counter(zip((c["expected_result"] for c in cases), happened, strict=True))
+                print(f"\n===== {way}{f', reader {mode}' if with_reader else ''} =====")
+                show(metrics, table, practice)
+                part = {
+                    "metrics": metrics,
+                    "table": [[*key, n] for key, n in sorted(table.items())],
+                    "each_case": {c["case_id"]: h for c, h in zip(cases, happened, strict=True)},
+                }
+                if mode == "on":
+                    part["changed"] = changes(cases, before, results)
+                    part["about_the_reader"] = about_the_reader(cases, before, results)
+                    print()
+                    for change in part["changed"]:
+                        print(
+                            "case {case}: expected {expected}, {before} -> {after}".format(**change)
+                        )
+                    for key, value in part["about_the_reader"].items():
+                        print(f"{key.replace('_', ' ')}: {value}")
+                before = results
+                saved[way if mode == "off" else f"{way}_with_reader"] = part
+        if readings:
+            saved["reader"] = readings.summary()
+            print(f"\n{json.dumps(saved['reader'], indent=2)}")
     print()
     output.save(saved)
+
+
+def _prepare_reader():
+    from app import reader
+    from readings import Readings
+
+    if not reader.is_on():
+        raise SystemExit("--reader on needs GROQ_API_KEY.")
+    readings = Readings(PRACTICE)
+    readings.install()
+    return readings
+
+
+def _set_reader(mode: str) -> None:
+    from app.config import get_settings
+
+    get_settings().llm_reader = mode
 
 
 if __name__ == "__main__":
