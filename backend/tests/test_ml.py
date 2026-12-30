@@ -10,7 +10,7 @@ import pytest
 
 from app import ml
 from app.config import get_settings
-from app.ml import intent, risk
+from app.ml import attack, intent, risk
 
 MODELS = ml.REPO / "models"
 
@@ -18,11 +18,11 @@ MODELS = ml.REPO / "models"
 @pytest.fixture(autouse=True)
 def models():
     """Load both models once; tests that break something must not affect the next test."""
-    if not (intent.is_loaded() and risk.is_loaded()):
+    if not (intent.is_loaded() and risk.is_loaded() and attack.is_loaded()):
         ml.load_models()
     yield
     intent_ok, risk_ok = intent.is_loaded(), risk.is_loaded()
-    if not (intent_ok and risk_ok and risk._model.version == 2):
+    if not (intent_ok and risk_ok and attack.is_loaded() and risk._model.version == 2):
         ml.load_models()
 
 
@@ -68,7 +68,7 @@ def test_risk_model_has_no_age_or_gender():
 
 def test_missing_files_do_not_stop_the_app(tmp_path):
     ml.load_models(tmp_path)  # an empty folder
-    assert ml.model_status() == {"intent": "unavailable", "risk": "unavailable"}
+    assert ml.model_status() == dict.fromkeys(("intent", "risk", "attack"), "unavailable")
     assert intent.classify("hello") == intent.IntentResult(available=False)
     assert risk.score({}) == risk.RiskResult(available=False)
 
@@ -79,18 +79,18 @@ def test_broken_files_do_not_stop_the_app(tmp_path):
     (tmp_path / "intent.joblib").write_bytes(b"broken")
     (tmp_path / "risk_v2.txt").write_text("broken")
     ml.load_models(tmp_path)
-    assert ml.model_status() == {"intent": "unavailable", "risk": "unavailable"}
+    assert ml.model_status() == dict.fromkeys(("intent", "risk", "attack"), "unavailable")
 
 
 def test_one_broken_model_does_not_affect_the_other(tmp_path):
     for name in ("risk_v2.json", "risk_v2.txt"):
         shutil.copy(MODELS / name, tmp_path / name)
     ml.load_models(tmp_path)
-    assert ml.model_status() == {"intent": "unavailable", "risk": "ok"}
+    assert ml.model_status() == {"intent": "unavailable", "risk": "ok", "attack": "unavailable"}
 
 
 def test_health_reports_a_missing_model(client, tmp_path):
     ml.load_models(tmp_path)
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json()["models"] == {"intent": "unavailable", "risk": "unavailable"}
+    assert response.json()["models"] == dict.fromkeys(("intent", "risk", "attack"), "unavailable")

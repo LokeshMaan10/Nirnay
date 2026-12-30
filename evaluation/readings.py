@@ -18,12 +18,12 @@ SECONDS = 8.0  # like the live chat
 
 
 class Readings:
-    def __init__(self, folder: Path):
+    def __init__(self, folder: Path, name: str = "readings"):
         from app import reader
 
         self.reader = reader
         folder.mkdir(parents=True, exist_ok=True)
-        self.path = folder / f"readings_prompt{reader.PROMPT_VERSION}.json"
+        self.path = folder / f"{name}_prompt{reader.PROMPT_VERSION}.json"
         saved = self.path.read_text(encoding="utf-8") if self.path.exists() else "{}"
         self.saved: dict[str, dict] = json.loads(saved)
         self.is_full = False  # the limit is reached: this run can't be finished today

@@ -426,3 +426,42 @@ def test_the_reader_is_off_without_the_option(monkeypatch):
     monkeypatch.setenv("PYTHONPATH", str(ml.REPO / "evaluation"))
     output = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert output.stdout.strip() == "off", output.stderr
+
+
+# ---------- the test with single messages ----------
+
+
+def test_messages_are_scored_and_wrong_labels_are_found(tmp_path, monkeypatch):
+    import run_messages
+
+    monkeypatch.setattr(run_messages.common, "ROOT", tmp_path)
+    monkeypatch.setattr(run_messages, "FILES", {"people": "invented.csv"})
+    folder = tmp_path / "data" / "test"
+    folder.mkdir(parents=True)
+    (folder / "invented.csv").write_text(
+        "id,message,request_1,request_2,fee_kind,fee_amount,card_reason,new_limit,written_by\n"
+        "1,refund the late fee of 450,fee_refund,,late fee,450,,,me\n"
+        "2,my card is lost,card_replacement,,,,lost,,me\n"
+        "3,refund my fee,fee refund,,,,,,me\n"
+        "4,refund my fee,fee_refund,,,900,,,me\n"
+        "5,,,,,,,,\n",
+        encoding="utf-8",
+    )
+    rows, problems = run_messages.load("people")
+    assert [row["id"] for row in rows] == ["1", "2", "3", "4"]
+    assert len(problems) == 2 and "row 3" in problems[0] and "900 is not in" in problems[1]
+
+    found = [
+        {
+            "requests": {"fee_refund"},
+            "fee_kind": {"late"},
+            "fee_amount": "450",
+            "card_reason": "lost",  # invented
+            "new_limit": "",
+        },
+        None,  # no answer: never right
+    ]
+    result = run_messages.score(rows[:2], found)
+    assert result["requests_right"] == 1 and result["no_answer"] == ["2"]
+    assert result["fee_amount"] == {"said": 1, "right": 1, "invented": 0}
+    assert result["card_reason"] == {"said": 1, "right": 0, "invented": 1}

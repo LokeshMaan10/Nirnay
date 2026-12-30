@@ -291,6 +291,7 @@ def about_the_reader(cases: list[dict], before: list, after: list) -> dict:
         if new.reason == "two_requests" and old.reason != "two_requests"
     ]
     doubted = [case for case, _, (new, _) in rows if new.doubted]
+    agreed = [case for case, _, (new, _) in rows if new.agreed]
 
     def ids(group) -> list[int]:
         return [int(case["case_id"]) for case in group]
@@ -301,6 +302,7 @@ def about_the_reader(cases: list[dict], before: list, after: list) -> dict:
         "of_these_expected_human": ids(c for c in two if c["expected_result"] == "human"),
         "sure_but_the_reader_saw_none": ids(doubted),
         "of_these_expected_other": ids(c for c in doubted if c["expected_request"] == "other"),
+        "no_guess_question_because_both_agree": len(agreed),
     }
 
 

@@ -54,15 +54,17 @@ def throwaway_database(reader: bool = False) -> Iterator[None]:
 
 @contextmanager
 def real_api() -> Iterator:
-    """The real app with both models, called in this process."""
+    """The real app with all its models, called in this process."""
     from fastapi.testclient import TestClient
 
-    from app import ml
+    from app import limits, ml
     from app.main import app
 
+    limits.SESSIONS_A_DAY = 10**9  # every case is a new chat, and the site allows 500 a day
+
     with TestClient(app, raise_server_exceptions=False) as client:
-        if ml.model_status() != {"intent": "ok", "risk": "ok"}:
-            raise SystemExit("Both models must be loaded")
+        if set(ml.model_status().values()) != {"ok"}:  # an older version has two models
+            raise SystemExit("All models must be loaded")
         yield client
 
 
@@ -73,7 +75,8 @@ def real_api() -> Iterator:
 class Result:
     """What happened to one message. result: approved, declined, human or question.
     readings: for each request, what became of the language model: used, off, limit, ...
-    doubted: the intent model was sure, but the language model saw no request at all."""
+    doubted: the intent model was sure, but the language model saw no request at all.
+    agreed: it was unsure, but the word rules and the language model named the same request."""
 
     result: str
     used_otp: bool = False
@@ -83,6 +86,7 @@ class Result:
     reason: str | None = None
     readings: tuple[str, ...] = ()
     doubted: bool = False
+    agreed: bool = False
 
 
 def new_session(client, customer_id: int) -> str:
@@ -173,6 +177,7 @@ def talk(
         reason=request.reason,
         readings=_readings(session_id),
         doubted="doubted" in request.fields.get("llm", {}),
+        agreed="agreed" in request.fields.get("llm", {}),
     )
 
 
