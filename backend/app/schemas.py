@@ -354,3 +354,4 @@ class HealthResponse(BaseModel):
     status: str
     db: str
     models: dict[str, str]
+    reader: str  # on or off

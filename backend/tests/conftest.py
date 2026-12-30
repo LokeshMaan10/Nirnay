@@ -1,19 +1,35 @@
+import os
 import uuid
 from contextlib import contextmanager
 from urllib.parse import urlsplit
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import limits, ml, review
+# Before the app is loaded, and stronger than backend/.env: no test ever has a real key.
+os.environ.update(GROQ_API_KEY="", LLM_READER="on", LLM_A_DAY="80")
+
+from app import limits, ml, reader, review
 from app.config import get_settings
 from app.db import get_db, get_engine
 from app.main import app
 from app.ml import intent as intent_model
 from app.models import AuditLog, Card, Customer, Fee, ServiceRequest
 from app.profiles import PROFILES
+
+
+@pytest.fixture(autouse=True)
+def no_internet(monkeypatch):
+    """Every real call of httpx fails. The test client does not use this way out."""
+
+    def refuse(self, request):
+        raise AssertionError("A test tried to use the internet")
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", refuse)
+    reader.forget_all()
 
 
 def has_test_database() -> bool:

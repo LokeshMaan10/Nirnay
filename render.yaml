@@ -32,3 +32,10 @@ services:
         sync: false
       - key: SESSION_SECRET
         generateValue: true
+      # The language model that helps to read messages (Groq). Without a key it is off.
+      - key: GROQ_API_KEY
+        sync: false
+      - key: LLM_READER # "off" switches it off at once
+        value: "on"
+      - key: LLM_A_DAY # calls for each model
+        value: "80"

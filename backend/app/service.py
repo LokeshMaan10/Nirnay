@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app import custom, extra, extract, otp, progress, trust
+from app import custom, extra, extract, otp, progress, reader, trust
 from app.config import get_settings
 from app.engine import NAMES, Account, Decision, Request, decide, policy
 from app.engine import Fee as EngineFee
@@ -242,7 +242,8 @@ def handle(
     if person_is_here(session):
         if button is not None:
             raise NotPossible("A person is in the chat")
-        _message_to_person(db, session, _hide_codes(db, session_id, text), client_id)
+        safe = reader.clean(_hide_codes(db, session_id, text))
+        _message_to_person(db, session, safe, client_id)
         return
 
     waiting = _open_question(db, session_id)
@@ -256,6 +257,7 @@ def handle(
         only_code = "".join(filter(str.isdigit, text))
         _press(db, session, card, waiting, Button("code", only_code), client_id)
         return
+    safe = reader.clean(safe)  # card and phone numbers never reach the database
     say(db, session, "customer", safe, client_id)
 
     if waiting is not None and waiting.waiting_for in ("confirm", "otp"):

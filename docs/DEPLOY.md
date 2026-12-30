@@ -77,6 +77,24 @@ be added by hand, **before** the new version is merged into `main`:
 If one of the two is missing, `/review` says it is switched off. Everything else
 works. Changing `SESSION_SECRET` signs every reviewer out.
 
+### The language model (Groq)
+
+Without a key, Nirnay reads messages with its word rules only, and everything works.
+
+1. Before the key is used for visitors: in the Groq console open **Settings**, then
+   **Data Controls**, and switch on **Zero Data Retention**
+   ([direct link](https://console.groq.com/settings/data-controls)). Groq says that it
+   keeps no messages by default, but it may log them for up to 30 days to look into
+   errors or abuse. This setting stops that too.
+2. In Render add `GROQ_API_KEY`. Never put it into a file of the project.
+3. Optional: `LLM_A_DAY`, the calls a day for each model (80 if it is missing; Groq's
+   free plan allows 100).
+4. `/health` then shows `"reader":"on"`. It does not call Groq, so it can't tell you if
+   the key is right. For that, look for `Reader: ... used` in Render's log.
+
+**Emergency switch:** set `LLM_READER` to `off` and save. Render starts the service
+again, and no message is sent to Groq any more.
+
 Merging into `main` starts both deployments. Render runs the new migration, which
 adds tables and columns and deletes nothing. The page and the backend don't
 finish at the same moment, so the page can show an error for a few minutes.

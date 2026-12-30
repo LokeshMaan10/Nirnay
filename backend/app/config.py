@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
@@ -18,6 +19,20 @@ class Settings(BaseSettings):
     # The reviewer page needs both. If one is missing, the page is off and the rest works.
     reviewer_password: str = ""
     session_secret: str = ""
+    # The language model that helps to read messages. Without a key it is off.
+    groq_api_key: SecretStr = SecretStr("")  # never shown when somebody prints the settings
+    llm_reader: str = "on"  # the emergency switch: anything but "on" is off
+    llm_a_day: int = 80  # calls for each model
+
+    @field_validator("llm_reader", mode="before")
+    @classmethod
+    def _switch(cls, value: str) -> str:
+        return str(value).strip().lower() or "on"
+
+    @field_validator("llm_a_day", mode="before")
+    @classmethod
+    def _number(cls, value: str | int) -> str | int:
+        return 80 if value == "" else value  # an empty line in .env
 
     @property
     def sqlalchemy_url(self) -> str | None:
