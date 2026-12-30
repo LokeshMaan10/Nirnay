@@ -7,7 +7,7 @@ def test_health_is_200_with_expected_keys(client):
     body = response.json()
     assert body["status"] == "ok"
     assert body["db"] in ("ok", "down")
-    assert set(body) == {"status", "db", "models", "reader"}
+    assert set(body) == {"status", "db", "models", "reader", "agent"}
     assert body["models"] == dict.fromkeys(("intent", "risk", "attack", "search"), "ok")
     assert body["reader"] == "off"  # no test has a key
 

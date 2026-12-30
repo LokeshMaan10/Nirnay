@@ -393,3 +393,4 @@ class HealthResponse(BaseModel):
     db: str
     models: dict[str, str]
     reader: str  # on or off
+    agent: str  # langgraph or off: who runs the steps of a message. Both do the same

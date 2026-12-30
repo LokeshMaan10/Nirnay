@@ -23,11 +23,18 @@ class Settings(BaseSettings):
     groq_api_key: SecretStr = SecretStr("")  # never shown when somebody prints the settings
     llm_reader: str = "on"  # the emergency switch: anything but "on" is off
     llm_a_day: int = 80  # calls for each model
+    # "langgraph" lets LangGraph run the steps of a message (app/agent.py). Needs about 40 MB more.
+    agent_layer: str = "off"
 
     @field_validator("llm_reader", mode="before")
     @classmethod
     def _switch(cls, value: str) -> str:
         return str(value).strip().lower() or "on"
+
+    @field_validator("agent_layer", mode="before")
+    @classmethod
+    def _layer(cls, value: str) -> str:
+        return str(value).strip().lower() or "off"
 
     @field_validator("llm_a_day", mode="before")
     @classmethod

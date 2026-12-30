@@ -110,6 +110,8 @@ somebody writes to a person in the chat. Nothing else is sent: no account, no fe
 - **Search in documents** (`rag/`, `backend/app/search.py`): finds the section of our
   [policy](docs/policy/nirnay-policy.md) or the paragraph of the RBI card rules that answers a
   question, for customers in the chat and for reviewers. It informs and decides nothing. See [Search in documents](#search-in-documents).
+- **Agent layer and MCP server** (`backend/app/agent.py`, `mcp_server/`): LangGraph around the steps of a
+  message, and three read-only tools for other AI apps. See [below](#agent-layer-and-mcp-server).
 - **Risk model** (`risk/`, `models/`): estimates the risk of default and gives its reasons
   in plain words, to support a human reviewer.
 - **Deployment files**: `render.yaml`, a CI workflow, and the steps in
@@ -282,6 +284,39 @@ passages word for word. Nirnay gives no recommendation there.
 
 Practice cases, language model off: the 100 cases by the owner end exactly as before. Of the 200 AI-written cases six end
 differently, all of them general questions; five are answered now. No wrong approval, action or decline in either file.
+
+## Agent layer and MCP server
+
+**LangGraph** (`backend/app/agent.py`) can run the steps of a chat message: read it, look into the documents,
+decide. A button goes straight to "decide", and a message in which the language model sees a request skips the
+documents. The steps are the same functions as without it, and the tests of the chat run both ways. LangGraph
+chooses the next step, never the outcome: that stays plain code in `backend/app/engine/`.
+
+It is **off by default** (`AGENT_LAYER=langgraph` switches it on), because it needs about 40 MB more and the free server
+has 512 MB. Off means that it is not even imported. LangSmith, which comes with it, is always kept off, so no message
+goes to another company.
+
+**The MCP server** (`mcp_server/server.py`) lets another AI app ask Nirnay. It has three tools that only read:
+
+| Tool | What it does |
+|---|---|
+| `search_rules` | up to three rules word for word, with their source |
+| `list_demo_customers` | the eight invented customers |
+| `check_request` | what the policy would say about a request; it makes no request |
+
+It can't approve or change anything, and has no way to the chats, the database or a key. It runs on your own computer, not on the
+website. An app that speaks MCP needs these settings, with your own path to the project:
+
+```json
+{
+  "mcpServers": {
+    "nirnay": {
+      "command": "C:/dev/nirnay/backend/.venv/Scripts/python.exe",
+      "args": ["C:/dev/nirnay/mcp_server/server.py"]
+    }
+  }
+}
+```
 
 ## Deep models, compared offline
 

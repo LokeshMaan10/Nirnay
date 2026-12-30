@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
 
-from app import documents, reader, search
+from app import agent, documents, reader, search
 from app.config import get_settings
 from app.db import DatabaseNotConfiguredError
 from app.ml import REPO, load_models
@@ -20,6 +20,7 @@ log = logging.getLogger("uvicorn.error")
 async def lifespan(app: FastAPI):
     load_models()  # once, before the first request
     search.load(REPO / "models", documents.saved())
+    agent.load()
     if reader.is_on():
         reader.client()  # nothing is sent yet
     yield

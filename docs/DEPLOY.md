@@ -134,6 +134,11 @@ Their text is not in git. Without it Nirnay only knows its own policy. Once, on 
    visitor's address from the header `CF-Connecting-IP`, and Render's docs don't
    promise that header. If it is missing, everybody shares one limit.
 
+### LangGraph
+
+Off unless `AGENT_LAYER` is `langgraph` in Render. Look at **Metrics > Memory** first: it needs about 40 MB more. `/health`
+shows `"agent":"langgraph"` when it runs. The chat behaves the same with and without it.
+
 ## 7. Switch something off, or go back
 
 Try a switch first. In Render, **Environment**:

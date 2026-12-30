@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, phase5-draft, reviewer-page, new-look, human-chat, llm-reader, attack-detector, rag-search]
+    branches: [main, phase5-draft, reviewer-page, new-look, human-chat, llm-reader, attack-detector, rag-search, question-again, agent-layer]
   pull_request:
     branches: [main]
 
@@ -45,7 +45,7 @@ jobs:
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - name: The search model, always the same checked version
         run: python scripts/get_search_model.py
-      - run: ruff check . ../evaluation ../rag --config pyproject.toml
+      - run: ruff check . ../evaluation ../rag ../mcp_server --config pyproject.toml
       - run: alembic upgrade head
       - name: Migrations can be undone and match the models
         run: |
@@ -62,6 +62,10 @@ jobs:
             exit 1
           fi
           echo "::notice title=Tests::$(tail -n 1 pytest-output.txt)"
+      - name: The same tests of the chat, with LangGraph running the steps
+        env:
+          AGENT_LAYER: langgraph
+        run: pytest -q -m db
       - name: The demo customers can be added twice
         run: |
           python scripts/seed_demo_customers.py
@@ -80,6 +84,8 @@ jobs:
           python scripts/seed_demo_customers.py
           python scripts/measure_memory.py | tee memory.txt
           echo "::notice title=Memory on Linux::$(paste -sd ';' memory.txt)"
+          AGENT_LAYER=langgraph python scripts/measure_memory.py | tee memory.txt
+          echo "::notice title=Memory with LangGraph::$(paste -sd ';' memory.txt)"
 
   frontend:
     runs-on: ubuntu-latest

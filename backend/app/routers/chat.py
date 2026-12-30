@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app import limits, service
+from app import agent, limits, service
 from app.db import get_db
 from app.models import DemoSession
 from app.schemas import ChatRequest, ChatsLeft, SessionRequest, SessionResponse
@@ -70,11 +70,7 @@ def chat(
     limits.messages.check(limits.address(request))
     button = service.Button(body.button.action, body.button.value) if body.button else None
     try:
-        answer = reply = None
-        if body.text is not None:  # may take seconds, so before the lock is taken
-            answer = service.read_first(db, body.session_id, body.client_id, body.text)
-            reply = service.answer_first(db, body.session_id, body.client_id, body.text, answer)
-        service.handle(db, body.session_id, body.client_id, body.text, button, answer, reply)
+        agent.run(agent.Message(db, body.session_id, body.client_id, body.text, button))
         db.commit()
     except (service.NotFound, service.NotPossible):
         db.rollback()

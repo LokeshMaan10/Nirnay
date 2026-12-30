@@ -1,3 +1,5 @@
 pytest==9.2.0
 ruff==0.17.8
 pyarrow==27.0.0
+# For mcp_server/, which is not part of the website
+mcp==2.4.1

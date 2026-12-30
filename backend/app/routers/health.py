@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 from sqlalchemy import text
 
-from app import reader
+from app import agent, reader
 from app.db import get_engine
 from app.ml import model_status
 from app.schemas import HealthResponse
@@ -20,5 +20,9 @@ def health() -> HealthResponse:
     except Exception:
         db = "down"
     return HealthResponse(
-        status="ok", db=db, models=model_status(), reader="on" if reader.is_on() else "off"
+        status="ok",
+        db=db,
+        models=model_status(),
+        reader="on" if reader.is_on() else "off",
+        agent=agent.way(),
     )
