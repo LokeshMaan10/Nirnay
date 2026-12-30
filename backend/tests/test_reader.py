@@ -35,7 +35,18 @@ TEXT = "pls reverse the late fee of 300 rupees"
         ("4111\u20111111\u00a01111\u200b1111", "[number]"),
         ("write to some.one+x@mail.example.co.in please", "write to [email] please"),
         ("me@example.com, 98765 43210", "[email], [number]"),
+        ("card 4111/1111/1111/1111 is lost", "card [number] is lost"),
+        ("4111  -  1111  -  1111  -  1111", "[number]"),
+        ("4111,1111,1111,1111", "[number]"),
+        ("call 98765,43210", "call [number]"),
+        ("98765 43210 or 98765 43000", "[number] or [number]"),
         # These must stay.
+        ("90000 90000", None),
+        ("from 50000 90000 please", None),
+        ("300, 1200, 4500, 500", None),
+        ("1,50,000, 2,00,000, 90,000", None),
+        ("450 12/12/2026", None),
+        ("450 12/12/26", None),
         ("limit 1,00,00,000 please", None),
         ("limit 90000 instead of 50000", None),
         ("1,50,000 or 2,00,000", None),
@@ -57,7 +68,15 @@ def test_clean(text, expected):
 
 def test_clean_is_quick():
     started = time.monotonic()
-    for text in ("1 " * 1000, "a." * 1000 + "@", "1" * 2000, "1-(" * 700, "12-12-2026 " * 200):
+    for text in (
+        "1 " * 1000,
+        "a." * 1000 + "@",
+        "1" * 2000,
+        "1-(" * 700,
+        "12-12-2026 " * 200,
+        "1,11," * 400,
+        "9000 " * 400,
+    ):
         reader.clean(text)
     assert time.monotonic() - started < 1
 

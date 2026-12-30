@@ -41,11 +41,16 @@ DAY = 24 * 3600
 # ---------- cleaning ----------
 
 EMAIL = re.compile(r"[\w.+\-]+@[\w\-]+(\.[\w\-]+)+")
-BETWEEN = r"[\s.()\-\u2010-\u2015\u200b-\u200d\u2060\ufeff]{0,4}"  # not a comma: 1,00,00,000
+# What people write between the digits of one number. A comma only right between two digits.
+BETWEEN = r"(?:[\s.()/\-\u2010-\u2015\u200b-\u200d\u2060\ufeff]{0,6}|,)"
 LONG_NUMBER = re.compile(rf"\+?\d(?:{BETWEEN}\d){{8,}}")
-FULL_DATE = re.compile(
-    r"(?<![\d.\-])(\d{1,2}([.\-])\d{1,2}\2(19|20)\d\d|(19|20)\d\d-\d\d-\d\d)(?![\d]|[.\-]\d)"
+# These can stand in such a number without being a part of it.
+NOT_A_PART = re.compile(
+    r"(?<![\d.\-/])(?:\d{1,2}([.\-/])\d{1,2}\1(?:19|20)\d\d|\d{1,2}/\d{1,2}/\d\d"
+    r"|(?:19|20)\d\d-\d\d-\d\d)(?!\d|[.\-/]\d)"  # 12-12-2026, 12/12/26, 2026-12-12
+    r"|(?<![\d,])\d{1,2}(?:,\d\d){0,2},\d{3}(?![\d,])"  # 90,000 and 1,00,00,000
 )
+ROUND_AMOUNTS = re.compile(r"[1-9]\d{0,3}000(?:\s+[1-9]\d{0,3}000){1,2}")  # 90000 90000
 
 
 def clean(text: str) -> str:
@@ -54,7 +59,9 @@ def clean(text: str) -> str:
 
     def replace(match: re.Match) -> str:
         # "450 12-12-2026" is an amount and a date, not one long number.
-        rest = FULL_DATE.sub("|", match[0])
+        rest = NOT_A_PART.sub("|", match[0])
+        if ROUND_AMOUNTS.fullmatch(rest.strip()):
+            return match[0]
         longest = max(sum(c.isdigit() for c in part) for part in rest.split("|"))
         return "[number]" if longest >= 9 else match[0]
 
