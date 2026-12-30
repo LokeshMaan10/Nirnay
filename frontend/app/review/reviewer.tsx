@@ -20,7 +20,7 @@ import {
   type Verdict,
   writeToCustomer,
 } from "@/lib/api";
-import { CardFacts, Messages, PassageText, Rules, SlowNotice, useNews } from "../parts";
+import { CardFacts, Messages, Rules, SlowNotice, useNews } from "../parts";
 
 const when = (time: string) =>
   new Date(time).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
@@ -497,7 +497,8 @@ function SearchRules({ token, onSignOut }: { token: string; onSignOut: () => voi
   }
 
   return (
-    <section className="box" aria-label="Search the rules">
+    <details className="box search">
+      <summary>Search the rules</summary>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -510,7 +511,7 @@ function SearchRules({ token, onSignOut }: { token: string; onSignOut: () => voi
           });
         }}
       >
-        <label htmlFor="rules">Search the rules</label>
+        <label htmlFor="rules">Your question</label>
         <div className="row">
           <input
             id="rules"
@@ -542,9 +543,7 @@ function SearchRules({ token, onSignOut }: { token: string; onSignOut: () => voi
               : "No rule was found."}
           </p>
         )}
-        {found?.passages.map((p, i) => (
-          <PassageText key={i} passage={p} />
-        ))}
+        {found && <Rules key={asked} passages={found.passages} withTitles />}
         {short && (
           <p className="sms">
             <strong>Written by a language model, check the passages:</strong> {short}
@@ -579,7 +578,7 @@ function SearchRules({ token, onSignOut }: { token: string; onSignOut: () => voi
           </button>
         </p>
       )}
-    </section>
+    </details>
   );
 }
 

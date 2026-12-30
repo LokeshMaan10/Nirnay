@@ -244,9 +244,14 @@ def read_first(
 
 
 def _text_of_new_request(
-    db: Session, session_id: uuid.UUID, client_id: uuid.UUID, text: str
+    db: Session,
+    session_id: uuid.UUID,
+    client_id: uuid.UUID,
+    text: str,
+    for_answer: bool = False,
 ) -> str | None:
-    """The cleaned text, or None if this message is something else. The same steps as handle()."""
+    """The cleaned text, or None if this message is something else. The same steps as handle().
+    for_answer: the text also counts after "I found no answer"."""
     session = db.get(DemoSession, session_id)
     if session is None or person_is_here(session) or _is_saved(db, session, client_id):
         return None
@@ -257,6 +262,8 @@ def _text_of_new_request(
     if extract.is_yes(safe) or extract.is_no(safe):
         return None
     if waiting := _open_question(db, session_id):
+        if for_answer and _after_not_found(waiting):
+            return reader.clean(safe)
         if waiting.waiting_for not in ("confirm", "otp"):
             return None  # an answer to a question
         is_code = waiting.waiting_for == "otp" and safe != text
@@ -338,8 +345,10 @@ def answer_first(
     """An answer to a question about the rules. None: it is no such question. In both that case
     and when nothing was found, everything goes the usual way.
     Like read_first() before the lock, so handle() looks again if it still fits."""
-    new = _text_of_new_request(db, session_id, client_id, text)
-    if new is None or _open_question(db, session_id) or _with_extra_question(db, session_id):
+    new = _text_of_new_request(db, session_id, client_id, text, for_answer=True)
+    waiting = _open_question(db, session_id)
+    is_busy = waiting is not None and not _after_not_found(waiting)
+    if new is None or is_busy or _with_extra_question(db, session_id):
         db.rollback()
         return None
     trusted = _trust_of(db, db.get(DemoSession, session_id), None, new).tier < 2
@@ -350,8 +359,15 @@ def answer_first(
     return answers.answer(db, new, str(session_id))
 
 
+def _after_not_found(waiting: ServiceRequest) -> bool:
+    """Nirnay asks what the customer needs, but only because a question had no answer. If they
+    began with something else, the next message explains it, and a person must see it."""
+    return waiting.waiting_for == "intent" and waiting.fields.get("documents") == "not found"
+
+
 def _say_answer(db: Session, session: DemoSession, reply: answers.Reply) -> None:
-    """Informs and nothing else: there is no request, so nothing can be approved or declined."""
+    """Informs and nothing else: it makes no request and changes none, so nothing can be approved
+    or declined."""
     say(db, session, "assistant", reply.text)
     message = _newest_message(db, session)
     message.info = {
@@ -424,7 +440,8 @@ def handle(
     reply: answers.Reply | None = None,
 ) -> None:
     """answer: what the language model read in this text, if it was asked.
-    reply: what the documents say, if this text is a question. Used only if nothing is open."""
+    reply: what the documents say, if this text is a question. Used only if nothing is open, or
+    after "I found no answer"."""
     session, card = lock(db, session_id)
     if _is_saved(db, session, client_id):
         return  # sent again after a timeout: it was handled the first time
@@ -470,6 +487,9 @@ def handle(
     if waiting is not None and waiting.waiting_for == "guess":
         _answer_guess(db, session, card, waiting, safe)
         return
+    if waiting is not None and _after_not_found(waiting) and reply and reply.passages:
+        _say_answer(db, session, reply)  # our question stays open, so nothing gets lost
+        return
     if waiting is not None:
         _add_text(waiting, safe)
         if waiting.waiting_for == "intent":
@@ -490,6 +510,7 @@ def handle(
     came_in = {"text": safe}
     if reply:
         came_in["documents"] = "not found"
+        request.fields = {**request.fields, "documents": "not found"}
     if answer:
         came_in["reader"] = {
             "status": answer.status,
@@ -809,7 +830,7 @@ def _details(request: ServiceRequest, account: Account, today: date) -> dict:
     """What the customer wants, from a pressed button or else from their own words."""
     fields = {
         k: request.fields[k]
-        for k in ("texts", "found", "guess", "chosen", "by_person", "llm")
+        for k in ("texts", "found", "guess", "chosen", "by_person", "llm", "documents")
         if k in request.fields
     }
     # A person can only fill in what is missing, so the two never disagree.

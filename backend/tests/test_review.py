@@ -1,5 +1,6 @@
 """The reviewer page: sign in, queue, and every kind of decision."""
 
+import re
 import threading
 import uuid
 
@@ -110,7 +111,9 @@ def test_limit_increase_shows_band_and_reasons_only(start, understand, reviewer)
     body = reviewer.open(request_id)
     assert body["risk"]["band"] == "High" and body["risk"]["raises"]
     assert body["support_line"] == review.SUPPORT_LINE
-    assert "probab" not in str(body).lower() and "0.27" not in str(body)
+    # A time like 17:57:50.278622 has these digits too, so the times are left out.
+    shown = re.sub(r"\d{4}-\d\d-\d\dT[\d:.]+Z", "", str(body))
+    assert "probab" not in shown.lower() and "0.27" not in shown
     reviewer.act(request_id, "approve")
     assert chat.card.credit_limit == 90_000
 

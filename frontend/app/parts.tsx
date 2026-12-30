@@ -113,33 +113,22 @@ const DOCUMENTS: Record<string, string> = {
 };
 
 /** Sections of the documents, word for word, always with the name of the document. */
-export function Rules({ passages }: { passages: Passage[] }) {
+export function Rules(props: { passages: Passage[]; withTitles?: boolean }) {
   return (
     <div className="rules">
-      {passages.map((p, i) => (
+      {props.passages.map((p, i) => (
         <details key={i}>
           <summary>
             {DOCUMENTS[p.document] ?? p.document} {p.place}
+            {props.withTitles && `: ${p.title}`}
           </summary>
           <blockquote>
-            <span className="count">{p.title}</span>
+            {!props.withTitles && <span className="count">{p.title}</span>}
             {p.text}
           </blockquote>
         </details>
       ))}
     </div>
-  );
-}
-
-export function PassageText({ passage: p }: { passage: Passage }) {
-  return (
-    <blockquote>
-      <strong>
-        {DOCUMENTS[p.document] ?? p.document} {p.place}
-      </strong>
-      <span className="count">{p.title}</span>
-      {p.text}
-    </blockquote>
   );
 }
 

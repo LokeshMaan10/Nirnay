@@ -720,6 +720,19 @@ button.item.chosen {
 
 /* Nothing on these pages moves, so there is nothing to switch off for prefers-reduced-motion. */
 
+/* The search above the queue is one line until somebody needs it. */
+.search {
+  margin: 0 0 var(--gap, 20px);
+}
+
+.search > summary {
+  font-weight: 600;
+}
+
+.search[open] > summary {
+  margin-bottom: 12px;
+}
+
 /* Sections of the documents */
 .rules {
   margin-top: 4px;
