@@ -11,3 +11,6 @@ lightgbm==4.7.0
 numpy==2.4.6
 scipy==1.17.1
 joblib==1.6.0
+# For the search model
+onnxruntime==1.32.0
+tokenizers==0.23.3

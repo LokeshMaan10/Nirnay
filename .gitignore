@@ -31,3 +31,7 @@ data/processed/
 
 # Practice runs of the evaluation: not results
 evaluation/practice/
+
+# The search model (downloaded) and the text of the RBI rules (not ours)
+models/search/
+models/passages_rbi.json

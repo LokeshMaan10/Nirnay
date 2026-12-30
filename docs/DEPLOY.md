@@ -101,7 +101,7 @@ finish at the same moment, so the page can show an error for a few minutes.
 
 ## 6. Check that it works
 
-1. Open `<backend address>/health`: `db`, `intent` and `risk` must all be `ok`.
+1. Open `<backend address>/health`: `db`, `intent`, `risk`, `attack` and `search` must all be `ok`.
    If `risk` is `unavailable`, the server may be missing the system library
    `libgomp`. The chat still works, but the reviewer sees no risk band.
 2. Open the Vercel address. The first request can take about a minute, because

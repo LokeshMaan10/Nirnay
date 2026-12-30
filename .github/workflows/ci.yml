@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, phase5-draft, reviewer-page, new-look, human-chat, llm-reader, attack-detector]
+    branches: [main, phase5-draft, reviewer-page, new-look, human-chat, llm-reader, attack-detector, rag-search]
   pull_request:
     branches: [main]
 
@@ -43,7 +43,9 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements*.txt
       - run: pip install -r requirements.txt -r requirements-dev.txt
-      - run: ruff check . ../evaluation --config pyproject.toml
+      - name: The search model, always the same checked version
+        run: python scripts/get_search_model.py
+      - run: ruff check . ../evaluation ../rag --config pyproject.toml
       - run: alembic upgrade head
       - name: Migrations can be undone and match the models
         run: |
@@ -64,7 +66,7 @@ jobs:
         run: |
           python scripts/seed_demo_customers.py
           python scripts/seed_demo_customers.py
-      - name: Start time and memory with both models
+      - name: Start time and memory with all models
         shell: bash
         env:
           # The reader is ready, but with 0 calls a day it never calls Groq.

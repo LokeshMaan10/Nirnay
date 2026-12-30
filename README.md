@@ -107,6 +107,9 @@ somebody writes to a person in the chat. Nothing else is sent: no account, no fe
 - **Intent model** (`intent/`, `models/`): sorts a message into fee refund, card
   replacement, limit increase or other.
 - **Attack detector** (`attack/`, `models/`): recognises messages that try to steer the system.
+- **Search in documents** (`rag/`, `backend/app/search.py`): finds the section of our
+  [policy](docs/policy/nirnay-policy.md) or the paragraph of the RBI card rules that answers a
+  question. For now only the reviewer's API uses it. See [Search in documents](#search-in-documents).
 - **Risk model** (`risk/`, `models/`): estimates the risk of default and gives its reasons
   in plain words, to support a human reviewer.
 - **Deployment files**: `render.yaml`, a CI workflow, and the steps in
@@ -123,6 +126,7 @@ cd backend
 py -3.11 -m venv .venv
 source .venv/Scripts/activate
 pip install -r requirements.txt -r requirements-dev.txt
+python scripts/get_search_model.py   # 67 MB; without it the search only compares words
 cp .env.example .env        # then put your own Postgres URL in .env, the two reviewer values, and a Groq key if you have one
 alembic upgrade head
 python scripts/seed_demo_customers.py
@@ -244,6 +248,27 @@ python risk/evaluate_v2.py                       # version 2: final test; refuse
 python risk/explain.py                           # reasons for one made-up customer (version 2)
 python risk/test_explain.py                      # tests for the reasons
 ```
+
+## Search in documents
+
+The documents are split into 184 passages: 28 sections of our policy and 156 pieces of the
+[RBI card rules](https://rbi.org.in/SCRIPTS/BS_ViewMasDirections.aspx?id=13155) (97 paragraphs). A small
+ready-made model ([bge-small-en-v1.5](https://huggingface.co/BAAI/bge-small-en-v1.5), MIT licence) turns
+texts into numbers, so that a question finds a text with the same meaning but other words.
+
+**Practice numbers, not a test:** on 46 questions with a known answer, written together with the search
+(`rag/practice_questions.csv`), a right passage is among the first five for:
+
+| Search | Questions |
+|---|---|
+| Words, Postgres text search | 25 of 46 |
+| Words, BM25 | 25 of 46 |
+| **Meaning (used)** | **41 of 46** |
+| Words (BM25) and meaning together | 35 of 46 |
+
+The limit for "not found" keeps 44 of these 46 and refuses 11 of 14 questions without an answer. The test
+with 40 new questions comes later. Without the model the search compares words. The text of the RBI rules
+is not in this repository: `rag/build.py` makes it from the page above.
 
 ## Deep models, compared offline
 

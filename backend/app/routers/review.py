@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app import limits, review, service
+from app import limits, review, search, service
 from app.db import get_db
 from app.models import ServiceRequest
 from app.schemas import (
@@ -18,6 +18,8 @@ from app.schemas import (
     QueueItem,
     ReviewAction,
     ReviewDetail,
+    RuleQuestion,
+    RulesFound,
     Stats,
 )
 
@@ -60,6 +62,13 @@ def queue(db: Session = Depends(get_db)) -> list[QueueItem]:  # noqa: B008
 @router.get("/stats", response_model=Stats, dependencies=[Depends(signed_in)])
 def stats(db: Session = Depends(get_db)) -> Stats:  # noqa: B008
     return review.stats(db)
+
+
+@router.post("/rules", response_model=RulesFound, dependencies=[Depends(signed_in)])
+def rules(body: RuleQuestion) -> RulesFound:
+    """Search the policy and the RBI rules. It knows nothing about any customer or request."""
+    found = search.search(body.question, first=3)
+    return RulesFound(is_found=found.is_found, passages=[vars(p) for p in found.passages])
 
 
 @router.get("/requests/{request_id}", response_model=ReviewDetail)

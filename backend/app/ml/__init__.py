@@ -1,10 +1,10 @@
-"""The three trained models."""
+"""The three trained models, and the search model that others have trained."""
 
 import logging
 from pathlib import Path
 
 from app.config import get_settings
-from app.ml import attack, intent, risk
+from app.ml import attack, intent, meaning, risk
 
 log = logging.getLogger("uvicorn.error")
 
@@ -19,6 +19,7 @@ def load_models(folder: Path = REPO / "models") -> None:
         "intent": lambda: intent.load(folder),
         "risk": lambda: risk.load(folder, settings.risk_model_version),
         "attack": lambda: attack.load(folder),
+        "search": lambda: meaning.load(folder),
     }
     for name, load in loaders.items():
         if name not in settings.models:
@@ -35,4 +36,5 @@ def model_status() -> dict[str, str]:
         "intent": "ok" if intent.is_loaded() else "unavailable",
         "risk": "ok" if risk.is_loaded() else "unavailable",
         "attack": "ok" if attack.is_loaded() else "unavailable",
+        "search": "ok" if meaning.is_loaded() else "unavailable",
     }

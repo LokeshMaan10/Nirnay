@@ -209,6 +209,28 @@ class Stats(BaseModel):
     handled: int
 
 
+class RuleQuestion(BaseModel):
+    question: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=300),
+        AfterValidator(_no_nul),
+    ]
+
+
+class PassageView(BaseModel):
+    document: str  # nirnay or rbi
+    place: str
+    title: str
+    text: str
+
+
+class RulesFound(BaseModel):
+    """Rules word for word, never advice. is_found false: probably nothing answers the question."""
+
+    is_found: bool
+    passages: list[PassageView]
+
+
 class FactView(BaseModel):
     label: str
     value: str

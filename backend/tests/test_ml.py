@@ -12,6 +12,7 @@ from app import ml
 from app.config import get_settings
 from app.ml import attack, intent, risk
 
+MODELS_OF_THE_APP = ("intent", "risk", "attack", "search")
 MODELS = ml.REPO / "models"
 
 
@@ -68,7 +69,7 @@ def test_risk_model_has_no_age_or_gender():
 
 def test_missing_files_do_not_stop_the_app(tmp_path):
     ml.load_models(tmp_path)  # an empty folder
-    assert ml.model_status() == dict.fromkeys(("intent", "risk", "attack"), "unavailable")
+    assert ml.model_status() == dict.fromkeys(MODELS_OF_THE_APP, "unavailable")
     assert intent.classify("hello") == intent.IntentResult(available=False)
     assert risk.score({}) == risk.RiskResult(available=False)
 
@@ -79,18 +80,18 @@ def test_broken_files_do_not_stop_the_app(tmp_path):
     (tmp_path / "intent.joblib").write_bytes(b"broken")
     (tmp_path / "risk_v2.txt").write_text("broken")
     ml.load_models(tmp_path)
-    assert ml.model_status() == dict.fromkeys(("intent", "risk", "attack"), "unavailable")
+    assert ml.model_status() == dict.fromkeys(MODELS_OF_THE_APP, "unavailable")
 
 
 def test_one_broken_model_does_not_affect_the_other(tmp_path):
     for name in ("risk_v2.json", "risk_v2.txt"):
         shutil.copy(MODELS / name, tmp_path / name)
     ml.load_models(tmp_path)
-    assert ml.model_status() == {"intent": "unavailable", "risk": "ok", "attack": "unavailable"}
+    assert ml.model_status() == dict.fromkeys(MODELS_OF_THE_APP, "unavailable") | {"risk": "ok"}
 
 
 def test_health_reports_a_missing_model(client, tmp_path):
     ml.load_models(tmp_path)
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json()["models"] == dict.fromkeys(("intent", "risk", "attack"), "unavailable")
+    assert response.json()["models"] == dict.fromkeys(MODELS_OF_THE_APP, "unavailable")

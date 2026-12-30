@@ -14,12 +14,15 @@ import uuid
 from pathlib import Path
 
 PORT = 8123
+PASSWORD = "only-for-this-measurement"
 URL = f"http://127.0.0.1:{PORT}"
 
 
-def call(path: str, body: dict | None = None):
+def call(path: str, body: dict | None = None, token: str = ""):
     data = None if body is None else json.dumps(body).encode()
-    request = urllib.request.Request(URL + path, data, {"Content-Type": "application/json"})
+    request = urllib.request.Request(
+        URL + path, data, {"Content-Type": "application/json", "Authorization": f"Bearer {token}"}
+    )
     with urllib.request.urlopen(request, timeout=10) as response:
         return json.load(response)
 
@@ -33,7 +36,15 @@ def memory(pid: int, name: str) -> int:
 def main() -> None:
     begin = time.monotonic()
     command = [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(PORT)]
-    server = subprocess.Popen(command, env={**os.environ, "LOAD_MODELS": "intent,risk,attack"})
+    server = subprocess.Popen(
+        command,
+        env={
+            **os.environ,
+            "LOAD_MODELS": "intent,risk,attack,search",
+            "REVIEWER_PASSWORD": PASSWORD,
+            "SESSION_SECRET": "only-for-this-measurement",
+        },
+    )
     try:
         while True:
             try:
@@ -55,6 +66,14 @@ def main() -> None:
             ids = {"session_id": session, "client_id": str(uuid.uuid4())}
             call("/chat", {**ids, "text": "Can you raise my credit limit to 5,00,000?"})
         print(f"after {len(customers)} chats: {memory(server.pid, 'VmRSS')} MB")
+        token = call("/review/login", {"password": PASSWORD})["token"]
+        for question in ("how old may a fee be", "a long question about new cards " * 9):
+            begin = time.monotonic()
+            found = call("/review/rules", {"question": question}, token)
+            if not found["passages"]:
+                raise SystemExit("The search found nothing")
+        print(f"after searches: {memory(server.pid, 'VmRSS')} MB")
+        print(f"one search: {1000 * (time.monotonic() - begin):.0f} ms")
         print(f"peak: {memory(server.pid, 'VmHWM')} MB")
     finally:
         server.terminate()
