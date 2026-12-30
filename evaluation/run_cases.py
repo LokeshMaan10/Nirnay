@@ -138,11 +138,12 @@ def prepare(session_id: str, case: dict) -> dict[int, str]:
     """Give the session the account of this case. Returns {fee id in the database: 1 or 2}."""
     import uuid
 
+    from sqlalchemy import delete, select
+    from sqlalchemy.orm import Session
+
     from app.db import get_engine
     from app.models import Card, Fee
     from app.service import now
-    from sqlalchemy import delete, select
-    from sqlalchemy.orm import Session
 
     def ago(days):
         return None if days is None else now().date() - timedelta(days=days)
@@ -402,8 +403,9 @@ def main() -> None:
 
 
 def _prepare_reader():
-    from app import reader
     from readings import Readings
+
+    from app import reader
 
     if not reader.is_on():
         raise SystemExit("--reader on needs GROQ_API_KEY.")

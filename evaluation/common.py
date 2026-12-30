@@ -55,9 +55,10 @@ def throwaway_database(reader: bool = False) -> Iterator[None]:
 @contextmanager
 def real_api() -> Iterator:
     """The real app with both models, called in this process."""
+    from fastapi.testclient import TestClient
+
     from app import ml
     from app.main import app
-    from fastapi.testclient import TestClient
 
     with TestClient(app, raise_server_exceptions=False) as client:
         if ml.model_status() != {"intent": "ok", "risk": "ok"}:
@@ -98,10 +99,11 @@ def new_session(client, customer_id: int) -> str:
 
 def _ledger(session_id: str) -> tuple:
     """Everything an action can change: refunds, new cards and the limit."""
-    from app.db import get_engine
-    from app.models import Card, Fee
     from sqlalchemy import select
     from sqlalchemy.orm import Session
+
+    from app.db import get_engine
+    from app.models import Card, Fee
 
     with Session(get_engine()) as db:
         card = db.scalar(select(Card).where(Card.session_id == uuid.UUID(session_id)))
@@ -175,10 +177,11 @@ def talk(
 
 
 def _readings(session_id: str) -> tuple[str, ...]:
-    from app.db import get_engine
-    from app.models import AuditLog
     from sqlalchemy import select
     from sqlalchemy.orm import Session
+
+    from app.db import get_engine
+    from app.models import AuditLog
 
     query = select(AuditLog.input).where(AuditLog.session_id == uuid.UUID(session_id))
     with Session(get_engine()) as db:
@@ -187,9 +190,10 @@ def _readings(session_id: str) -> tuple[str, ...]:
 
 
 def _latest_request(session_id: str):
+    from sqlalchemy.orm import Session
+
     from app.db import get_engine
     from app.service import latest_request
-    from sqlalchemy.orm import Session
 
     with Session(get_engine(), expire_on_commit=False) as db:
         return latest_request(db, uuid.UUID(session_id))

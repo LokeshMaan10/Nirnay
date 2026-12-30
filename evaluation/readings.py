@@ -82,7 +82,8 @@ class Readings:
                 except Exception as exc:  # only its type, never the message
                     tries += 1
                     self.failed += 1
-                    print(f"Reader: {model}, {type(exc).__name__}", flush=True)
+                    status = getattr(getattr(exc, "response", None), "status_code", "")
+                    print(f"Reader: {model}, {type(exc).__name__} {status}".strip(), flush=True)
         self.is_full = self.empty == set(self.reader.MODELS)
         return None
 
