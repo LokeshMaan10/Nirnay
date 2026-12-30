@@ -17,7 +17,7 @@ def understood(request: ServiceRequest) -> bool:
     """It is clear what the customer wants. The same conditions as in the decision engine."""
     if "intent" in request.fields.get("by_person", {}):
         return True
-    found = request.fields["found"]
+    found = request.fields.get("found", [])  # requests before policy 1.1 don't have it
     if len(found) >= policy.REQUESTS_FOR_HUMAN:
         return True
     sure = request.intent != "other" and request.confidence >= policy.INTENT_THRESHOLD

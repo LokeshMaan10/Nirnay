@@ -1,9 +1,12 @@
 """The progress line must be true, and "New chats left" must agree with the limit."""
 
 import pytest
+from sqlalchemy.orm import Session
 
 from app import limits
+from app.db import get_engine
 from app.ml import intent as intent_model
+from app.models import ServiceRequest
 
 ALL_DONE = "Understood done, Rules checked done"
 
@@ -239,3 +242,16 @@ def test_the_limit_per_day(client, customers, ten, monkeypatch, db_session):
     full = client.get("/chats-left")
     assert full.json() == {"left": 0, "of": 10, "minutes": None}  # full for today
     assert "testclient" not in full.text
+
+
+def test_an_old_request_does_not_break_the_queue(start, understand, reviewer):
+    """Before policy 1.1 there was no "found". One such row must not hide all the others."""
+    understand("fee_refund")
+    chat = start("large_fee")
+    chat.say("refund the annual fee")
+    number = chat.requests[0].id
+    with Session(get_engine()) as db:
+        request = db.get(ServiceRequest, number)
+        request.fields = {k: v for k, v in request.fields.items() if k != "found"}
+        db.commit()
+    assert next(i for i in reviewer.queue() if i["id"] == number)["title"] == "Fee refund"
