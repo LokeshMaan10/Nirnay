@@ -38,7 +38,7 @@ QUESTIONS = {
     ),
 }
 SKIP = "Skip"
-THANKS = "Thank you. A person from our team will look at your request."
+THANKS = "Thank you. The person will see your answers."
 
 # Here the customer had trouble or wants a person now, so Nirnay asks nothing more.
 NOT_AFTER = ("bad_input", "trust_check", "two_requests", "otp_failed", "otp_expired")

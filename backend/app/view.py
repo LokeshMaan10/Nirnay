@@ -30,6 +30,8 @@ def title(request: ServiceRequest) -> str:
     """What the request is about. With two requests in one, both."""
     if request.reason == "two_requests":
         return " and ".join(TITLES[name] for name in request.fields["found"])
+    if request.intent != "other" and not progress.understood(request):
+        return f"{TITLES[request.intent]} (not confirmed)"  # only a guess of the intent model
     return TITLES[request.intent]
 
 

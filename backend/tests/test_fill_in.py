@@ -3,6 +3,11 @@
 import threading
 
 import pytest
+from sqlalchemy.orm import Session
+
+from app import service
+from app.db import get_engine
+from app.models import DemoSession
 
 pytestmark = pytest.mark.db
 
@@ -106,6 +111,53 @@ def test_what_the_customer_said_is_used_and_never_replaced(start, understand, re
     for name, value in (("card_reason", "lost"), ("intent", "fee_refund"), ("fee", "1")):
         assert fill(reviewer, number, name, value).status_code == 409
     assert chat.requests[0].fields["card_reason"] == "stolen"
+
+
+@pytest.mark.parametrize("way", ["talk to a person", "take over"])
+def test_a_guess_that_was_not_confirmed(start, understand, reviewer, way):
+    """The fee is known, but nobody has said yes to "Do you want a fee refund?"."""
+    understand("fee_refund", 0.5)
+    chat = start("small_fee")
+    chat.say("please refund the late fee")
+    assert chat.prompt["kind"] == "guess"
+    number = chat.requests[0].id
+    if way == "take over":
+        with Session(get_engine()) as db:
+            service.take_over(db, db.get(DemoSession, chat.requests[0].session_id))
+            db.commit()
+    else:
+        chat.press("person")
+
+    body = reviewer.open(number)
+    assert body["missing"]["name"] == "intent" and body["action"] is None
+    assert body["buttons"] == ["close"] and body["decline_reasons"] == []
+    assert body["title"] == "Fee refund (not confirmed)"
+    assert "Fill in what is missing" in body["to_check"][0]
+    item = next(i for i in reviewer.queue() if i["id"] == number)
+    assert item["title"] == "Fee refund (not confirmed)"
+    assert reviewer.act(number, "approve").status_code == 409
+    assert reviewer.act(number, "decline", decline_reason="other").status_code == 409
+    assert chat.requests[0].waiting_for == "human" and chat.fees[0].refunded_on is None
+
+    body = fill(reviewer, number, "intent", "fee_refund").json()
+    assert body["missing"] is None and body["buttons"] == ["approve", "decline"]
+    assert body["title"] == "Fee refund" and body["action"].startswith("Refund: Late fee")
+    assert reviewer.act(number, "approve").status_code == 200
+    assert chat.fees[0].refunded_on is not None
+
+
+def test_a_guess_that_was_wrong(start, understand, reviewer):
+    """The person picks another kind, so the guessed action is never offered."""
+    understand("fee_refund", 0.5)
+    chat = start("small_fee")
+    number = give_up(chat, "please refund the late fee")
+    body = fill(reviewer, number, "intent", "card_replacement").json()
+    assert body["title"] == "New card" and body["buttons"] == ["close"]
+    assert body["missing"]["name"] == "card_reason"
+    body = fill(reviewer, number, "card_reason", "lost").json()
+    assert body["action"] == "Send a new card (reason: lost)"
+    assert reviewer.act(number, "approve").status_code == 200
+    assert chat.fees[0].refunded_on is None and len(chat.card.replaced_on) == 1
 
 
 def test_income_only_for_a_limit(start, understand, reviewer):

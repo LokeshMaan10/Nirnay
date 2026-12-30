@@ -189,6 +189,8 @@ def _action(request: ServiceRequest, account: Account) -> str | None:
     fields = request.fields
     if request.reason == "two_requests":
         return None  # one button can't do two things, and must not hide that one is left
+    if progress.missing(request, account):
+        return None  # above all, no action for a guess that the customer has not confirmed
     if request.intent == "fee_refund":
         fee = next((f for f in account.fees if f.id == fields.get("fee_id")), None)
         return f"Refund: {service.fee_label(fee)}" if fee else None

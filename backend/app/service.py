@@ -749,10 +749,11 @@ def _to_human(
         request.tier = max(request.tier or 0, 2)
     if "limit_increase" in (request.intent, *request.fields["found"]):
         request.risk = _risk(db, session)
-    if message:
+    questions = extra.questions_for(request, account, now().date()) if account else []
+    if message and not questions:  # the first question already says that a person decides
         say(db, session, "assistant", message)
     audit(db, request, actor, "human", reason, came_in or {}, "escalated")
-    if account and (questions := extra.questions_for(request, account, now().date())):
+    if questions:
         if older := _with_extra_question(db, session.id):
             extra.end(older)  # one open question at a time, and the newer request comes first
         say(db, session, "assistant", extra.begin(request, questions))

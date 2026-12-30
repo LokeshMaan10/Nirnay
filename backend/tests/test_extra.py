@@ -103,6 +103,28 @@ def test_after_a_refusal_and_ask_a_person(start, understand):
     assert keys(chat) == ["why_refund"]
 
 
+def test_the_customer_reads_it_only_once(start, understand):
+    """With questions, their first sentence says that a person decides. Nothing else repeats it."""
+    said = "A person from our team will look at your request."
+    understand("limit_increase")
+    chat = start("small_fee")
+    chat.say("raise my limit to 90,000")
+    chat.extra("Travel")
+    chat.extra("It went up")
+    assert [m["text"] for m in chat.view["messages"] if m["role"] == "assistant"] == [
+        INTRO + "What do you need it for?",
+        "Has your income changed in the last year?",
+        "Thank you. The person will see your answers.",
+    ]
+    assert chat.steps[0] == ("system", "human", "escalated", "limit_human")  # logged as before
+
+    chat = start("two_fees")  # no questions here, so the old sentence stays
+    understand("fee_refund")
+    chat.say("refund my fee")
+    chat.press("person")
+    assert chat.reply == said
+
+
 # ---------- answering ----------
 
 
