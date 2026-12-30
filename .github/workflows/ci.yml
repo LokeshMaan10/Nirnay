@@ -66,7 +66,16 @@ jobs:
           python scripts/seed_demo_customers.py
       - name: Start time and memory with both models
         shell: bash
+        env:
+          # The reader is ready, but with 0 calls a day it never calls Groq.
+          GROQ_API_KEY: not-a-key
+          LLM_A_DAY: "0"
         run: |
+          # A fresh database: the tests above start more chats than the site allows in a day.
+          psql "$DATABASE_URL" -c "CREATE DATABASE memory"
+          export DATABASE_URL=postgresql://ci:ci@localhost:5432/memory
+          alembic upgrade head
+          python scripts/seed_demo_customers.py
           python scripts/measure_memory.py | tee memory.txt
           echo "::notice title=Memory on Linux::$(paste -sd ';' memory.txt)"
 
