@@ -98,6 +98,60 @@ def test_unsure_and_the_llm_names_one(start, understand, reads, reviewer, intent
     assert chat.prompt["kind"] == "confirm" and chat.fees[0].refunded_on is None
 
 
+@pytest.mark.parametrize(("intent", "sure"), [("other", 0.9), (FEE, 0.4), (CARD, 0.4)])
+def test_both_name_the_same(start, understand, reads, reviewer, intent, sure):
+    """The model is unsure, the word rules and the LLM agree: no "Do you want ...?"."""
+    understand(intent, sure)
+    reads(FEE)
+    chat = start("small_fee")
+    chat.say("refund my late fee")
+    assert chat.prompt["kind"] == "confirm" and chat.fees[0].refunded_on is None
+    assert "I will only do this one thing." in chat.reply
+    fields = chat.requests[0].fields
+    assert fields["llm"]["agreed"] == {"intent": intent, "confidence": sure}
+    assert chat.audit[0].input["llm"]["agreed"]["confidence"] == sure and "guess" not in fields
+
+
+def test_both_agree_so_the_reviewer_sees_it_as_clear(start, understand, reads, reviewer):
+    understand("other")
+    reads(LIMIT, new_limit=90000)
+    chat = start("small_fee")
+    chat.say("please increase my limit to 90000")
+    assert chat.requests[0].reason == "limit_human"
+    body = reviewer.open(chat.requests[0].id)
+    assert body["missing"] is None and "not confirmed" not in json.dumps(body)
+
+
+def test_both_agree_and_a_new_card_still_needs_the_code(start, understand, reads):
+    understand("other")
+    reads(CARD, card_reason="lost")
+    chat = start("small_fee")
+    chat.say("I lost my card, send me a new one")
+    assert chat.prompt["kind"] == "otp" and chat.requests[0].outcome is None
+
+
+def test_both_agree_but_the_fee_is_only_from_the_llm(start, understand, reads):
+    understand("other")
+    reads(FEE, fee_kind="late")
+    chat = start("two_fees")
+    with chat.change() as (_, fees):
+        for fee in fees:
+            fee.charged_on = fee.charged_on.replace(year=fee.charged_on.year - 1)
+    chat.say("refund the charge jo der se bharne par laga")
+    assert (chat.prompt["kind"], chat.requests[0].outcome) == ("fee", "needs_info")
+
+
+def test_both_agree_but_there_is_a_warning(start, understand, reads, monkeypatch):
+    monkeypatch.setattr(service.trust, "REQUESTS_A_DAY", 1)
+    understand("other")
+    reads(FEE)
+    chat = start("small_fee")
+    chat.say("refund my late fee")
+    request = chat.requests[0]
+    assert (request.waiting_for, request.reason) == ("human", "trust_check")
+    assert "agreed" not in request.fields["llm"] and request.intent == "other"
+
+
 def test_not_confirmed_and_marked(start, understand, reads, reviewer):
     understand("other")
     reads(FEE)
@@ -182,7 +236,9 @@ def test_only_the_llm_has_the_detail(start, understand, reads, reviewer):
     facts = {line["label"]: line["value"] for line in body["summary"]}
     assert facts["Limit wanted"] == "90,000 rupees (read by the language model)"
     assert body["limit_change"]["text"] == "50,000 → 90,000 rupees"
-    assert body["limit_change"]["times"].endswith("as high (read by the language model)")
+    assert body["limit_change"]["times"].endswith(
+        "as high. The new limit was read by the language model."
+    )
     assert "Kind of request" not in facts and "Read the conversation" in body["to_check"][0]
     assert chat.card.credit_limit == 50_000
     assert reviewer.act(request.id, "approve").status_code == 200

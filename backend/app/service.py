@@ -289,6 +289,19 @@ def _add_reading(request: ServiceRequest, reading: reader.Reading) -> None:
     _add_found(request, *reading.requests)
 
 
+def _both_agree(request: ServiceRequest, reading: reader.Reading) -> None:
+    """The model is unsure, but the word rules and the LLM both name one request, the same one.
+    Then it counts as understood, without "Do you want ...?". Every action still needs a yes or a
+    code, and a fee that only the LLM found still never leads to a refusal."""
+    sure = request.intent != "other" and request.confidence >= policy.INTENT_THRESHOLD
+    only_the_llm = request.fields["llm"]["requests"]  # in "found" by now, but not in the words
+    if sure or only_the_llm or len(reading.requests) != 1 or len(request.fields["found"]) != 1:
+        return
+    before = {"intent": request.intent, "confidence": round(request.confidence, 4)}
+    request.fields = {**request.fields, "llm": {**request.fields["llm"], "agreed": before}}
+    request.intent, request.confidence = reading.requests[0], 1.0
+
+
 def _read_detail(name: str, texts: list[str], find, read, agrees, asked: bool, used: list[str]):
     """One detail from the word rules, find(texts), and from the LLM, which only saw the first
     text. agrees: does the LLM say the same as this value of the rules?"""
@@ -395,6 +408,9 @@ def handle(
         }
         if answer.reading:
             _add_reading(request, answer.reading)
+            _check_trust(db, session, request, safe)
+            if request.trust_tier < 2:  # with a warning, a person looks at it anyway
+                _both_agree(request, answer.reading)
     _continue(db, session, card, request, came_in)
 
 

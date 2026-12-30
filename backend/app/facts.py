@@ -20,6 +20,7 @@ from app.view import title
 CARDS_USED, PAYMENTS = "Share of card limits in use", "Payments"
 NOT_KNOWN = "not known"
 READ = " (read by the language model)"
+LIMIT_READ = ". The new limit was read by the language model."
 HISTORY_LENGTH = 10
 FILLED_IN = {
     "intent": "the kind of request",
@@ -155,7 +156,7 @@ def limit_change(lines: list[FactView]) -> LimitChange | None:
     times = values["Difference"].partition(" rupees, ")[2]
     return LimitChange(
         text=f"{now} → {wanted.removesuffix(READ)}",
-        times=times + READ if wanted.endswith(READ) else times,  # in the small line below
+        times=times + LIMIT_READ if wanted.endswith(READ) else times,  # in the small line below
     )
 
 
