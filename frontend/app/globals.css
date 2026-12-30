@@ -581,7 +581,7 @@ details > summary {
   border-top: 0;
 }
 
-.checks li > span:last-child {
+.checks li > :last-child {
   flex: 1 1 260px;
 }
 
@@ -719,3 +719,25 @@ button.item.chosen {
 }
 
 /* Nothing on these pages moves, so there is nothing to switch off for prefers-reduced-motion. */
+
+/* Sections of the documents */
+.rules {
+  margin-top: 4px;
+}
+
+.rules summary {
+  width: fit-content;
+  font-size: 14px;
+}
+
+blockquote {
+  margin: var(--small) 0;
+  padding: var(--small) 12px;
+  border-left: 3px solid var(--line);
+  white-space: pre-line;
+}
+
+blockquote .count,
+.messages .count {
+  display: block;
+}

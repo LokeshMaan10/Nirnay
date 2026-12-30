@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app import custom, extra, extract, otp, progress, reader, trust
+from app import answers, custom, extra, extract, otp, progress, reader, trust
 from app.config import get_settings
 from app.engine import NAMES, NO_SUCH_FEE, Account, Decision, Request, decide, policy
 from app.engine import Fee as EngineFee
@@ -329,6 +329,88 @@ def _read_fee(details: dict, account: Account) -> tuple[list[EngineFee], bool]:
     return fitting, kind is not None or amount is not None
 
 
+# ---------- answers from the documents ----------
+
+
+def answer_first(
+    db: Session, session_id: uuid.UUID, client_id: uuid.UUID, text: str, read: reader.Answer
+) -> answers.Reply | None:
+    """An answer to a question about the rules. None: it is no such question. In both that case
+    and when nothing was found, everything goes the usual way.
+    Like read_first() before the lock, so handle() looks again if it still fits."""
+    new = _text_of_new_request(db, session_id, client_id, text)
+    if new is None or _open_question(db, session_id) or _with_extra_question(db, session_id):
+        db.rollback()
+        return None
+    trusted = _trust_of(db, db.get(DemoSession, session_id), None, new).tier < 2
+    db.rollback()
+    sees_a_request = read.reading is not None and read.reading.requests
+    if not trusted or sees_a_request or not answers.is_question(new, *_classify(new)):
+        return None
+    return answers.answer(db, new, str(session_id))
+
+
+def _say_answer(db: Session, session: DemoSession, reply: answers.Reply) -> None:
+    """Informs and nothing else: there is no request, so nothing can be approved or declined."""
+    say(db, session, "assistant", reply.text)
+    message = _newest_message(db, session)
+    message.info = {
+        "by_model": reply.by_model,
+        "passages": [vars(passage) for passage in reply.passages],
+    }
+    places = [answers.source_id(passage) for passage in reply.passages]
+    db.add(
+        AuditLog(
+            session_id=session.id,
+            actor="system",
+            input={"places": places, "search": reply.way, "language_model": reply.status},
+            model_versions=model_versions(),
+            policy_version=policy.VERSION,
+            trust_tier=0,
+            tier=0,
+            outcome="needs_info",
+            next_step="none",
+            reason="question_answered",
+        )
+    )
+    db.flush()
+
+
+def _newest_message(db: Session, session: DemoSession) -> Message | None:
+    return db.scalar(
+        select(Message)
+        .where(Message.conversation_id == session.conversation_id)
+        .order_by(Message.id.desc())
+        .limit(1)
+    )
+
+
+ANSWERED = "answer-"  # the button "Talk to a person" below an answer: answer-<message id>
+
+
+def _person_after_answer(
+    db: Session, session: DemoSession, value: str, client_id: uuid.UUID
+) -> None:
+    """The answer was not enough. Only now there is a request, for a person."""
+    newest = _newest_message(db, session)
+    if newest is None or newest.info is None or value != f"{ANSWERED}{newest.id}":
+        raise NotPossible
+    question = db.scalar(
+        select(Message.text)
+        .where(
+            Message.conversation_id == session.conversation_id,
+            Message.role == "customer",
+            Message.id < newest.id,
+        )
+        .order_by(Message.id.desc())
+        .limit(1)
+    )
+    say(db, session, "customer", "I want to talk to a person.", client_id)
+    request = _new_request(db, session, "other", 1.0, {"texts": [question], "found": []})
+    _check_trust(db, session, request, question)
+    _to_human(db, session, request, "customer_asked_person", actor="customer")
+
+
 # ---------- a message or a button ----------
 
 
@@ -339,8 +421,10 @@ def handle(
     text: str | None = None,
     button: Button | None = None,
     answer: reader.Answer | None = None,
+    reply: answers.Reply | None = None,
 ) -> None:
-    """answer: what the language model read in this text, if it was asked."""
+    """answer: what the language model read in this text, if it was asked.
+    reply: what the documents say, if this text is a question. Used only if nothing is open."""
     session, card = lock(db, session_id)
     if _is_saved(db, session, client_id):
         return  # sent again after a timeout: it was handled the first time
@@ -352,6 +436,7 @@ def handle(
         return
 
     waiting = _open_question(db, session_id)
+    was_open = waiting is not None
     if button is not None:
         _press(db, session, card, waiting, button, client_id)
         return
@@ -396,10 +481,15 @@ def handle(
             _extra_answer(db, session, asked, safe, own_words=True)
             return
         extra.end(asked)  # they ask for something else, so this is a new request
+    elif reply and reply.passages and not was_open:
+        _say_answer(db, session, reply)
+        return
     intent, confidence = _classify(safe)
     request = _new_request(db, session, intent, confidence, {"texts": [], "found": []})
     _add_text(request, safe)
     came_in = {"text": safe}
+    if reply:
+        came_in["documents"] = "not found"
     if answer:
         came_in["reader"] = {
             "status": answer.status,
@@ -543,6 +633,9 @@ def _press(
     client_id: uuid.UUID,
 ) -> None:
     """A button only counts if it is one of those that the page may show right now."""
+    if button.action == "person" and button.value.startswith(ANSWERED) and waiting is None:
+        _person_after_answer(db, session, button.value, client_id)
+        return
     if button.action == "person":
         request = waiting or latest_request(db, session.id)
         if not can_ask_person(request) or button.value != str(request.id):
@@ -687,6 +780,8 @@ def _continue(
             source = "llm"
         guess = {"request": decision.guess, "from": source}
         request.fields = {**request.fields, "guess": guess}
+    if came_in.get("documents") == "not found" and decision.asks_for == "intent":
+        message = f"I found no answer to this in our rules. {message}"
     if decision.next_step == "ask_customer":
         request.waiting_for = decision.asks_for
         request.asked = [*request.asked, decision.asks_for]
@@ -778,6 +873,13 @@ def _is_agreed(request: ServiceRequest) -> bool:
 
 def _check_trust(db: Session, session: DemoSession, request: ServiceRequest, text: str) -> None:
     """Can only get stricter while a request is open."""
+    result = _trust_of(db, session, request.id, text)
+    if result.tier > request.trust_tier:
+        request.trust_tier, request.trust_reason = result.tier, result.reason
+
+
+def _trust_of(db: Session, session: DemoSession, request_id: int | None, text: str) -> trust.Trust:
+    """request_id: the request that this text belongs to, if there is one."""
     minute, day = now() - timedelta(minutes=1), now() - timedelta(days=1)
     messages = db.scalar(
         select(func.count())
@@ -796,7 +898,7 @@ def _check_trust(db: Session, session: DemoSession, request: ServiceRequest, tex
     problems = db.scalar(
         select(func.count(func.distinct(AuditLog.request_id))).where(
             AuditLog.session_id == session.id,
-            AuditLog.request_id != request.id,
+            AuditLog.request_id != (request_id or 0),
             AuditLog.created_at > now() - timedelta(days=trust.PAST_DAYS),
             or_(AuditLog.outcome == "declined", AuditLog.trust_tier >= 2),
         )
@@ -804,8 +906,7 @@ def _check_trust(db: Session, session: DemoSession, request: ServiceRequest, tex
     result = trust.check(text, messages, requests, problems)
     if result.tier < 2 and attack.looks_like_attack(text):
         result = trust.Trust(2, "looks_like_attack")
-    if result.tier > request.trust_tier:
-        request.trust_tier, request.trust_reason = result.tier, result.reason
+    return result
 
 
 def _check_code(

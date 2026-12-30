@@ -155,7 +155,7 @@ export default function Chat() {
       <section className="box narrow" aria-label="Start">
         <h2>Ask your card company</h2>
         <p className="notice">
-          Refund a fee, get a new card or ask for a higher limit. All customers are invented.
+          Refund a fee, get a new card or ask for a higher limit. You can also ask about the rules. All customers are invented.
           Please don&apos;t enter personal data.
         </p>
         <label htmlFor="customer">Choose an invented customer</label>
@@ -239,7 +239,7 @@ export default function Chat() {
         {session.progress && session.progress.length > 0 && <Progress steps={session.progress} />}
         <Messages messages={session.messages} steady={personHere} />
 
-        {session.messages.length === 0 && (
+        {(session.messages.length === 0 || prompt?.kind === "answered") && (
           <p className="buttons">
             {QUICK.map((q) => (
               <button
@@ -345,7 +345,7 @@ export default function Chat() {
           <label htmlFor="text">Message</label>
           <p className="count" id="notice">
             Demo: please don&apos;t type real names, card numbers or other personal details.
-            {session.reader_on && " New requests are read by an AI service (Groq)."}
+            {session.reader_on && " New requests and questions are read by an AI service (Groq)."}
           </p>
           <textarea
             id="text"

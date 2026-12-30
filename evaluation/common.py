@@ -73,7 +73,8 @@ def real_api() -> Iterator:
 
 @dataclass(frozen=True)
 class Result:
-    """What happened to one message. result: approved, declined, human or question.
+    """What happened to one message. result: approved, declined, human,
+    question, or answered (rules from the documents were shown, and there is no request).
     readings: for each request, what became of the language model: used, off, limit, ...
     doubted: the intent model was sure, but the language model saw no request at all.
     agreed: it was unsure, but the word rules and the language model named the same request."""
@@ -148,6 +149,10 @@ def talk(
         elif kind == "otp":
             used_otp = True
             prompt = send(button={"action": "code", "value": prompt["demo_sms"]})
+        elif kind == "answered":
+            if not second_message:
+                break
+            prompt, second_message = send(text=second_message), ""
         elif kind == "guess":
             right = _latest_request(session_id).fields["guess"]["request"] == wants
             prompt = send(button={"action": "guess", "value": "yes" if right else "no"})
@@ -164,6 +169,10 @@ def talk(
 
     request = _latest_request(session_id)
     acted = _ledger(session_id) != before
+    if prompt and prompt["kind"] == "answered":
+        if acted:
+            raise RuntimeError("An answer has changed the ledger")
+        return Result("answered")
     if acted != (request.outcome == "approved"):
         # The outcome and the ledger must tell the same story.
         raise RuntimeError("The ledger does not match the outcome")

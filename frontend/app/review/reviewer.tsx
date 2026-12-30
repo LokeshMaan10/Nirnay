@@ -9,15 +9,18 @@ import {
   getRequest,
   getStats,
   login,
+  type Passage,
   type QueueItem,
   review,
   type ReviewDetail,
   type Said,
+  searchRules,
+  shortAnswer,
   type Stats,
   type Verdict,
   writeToCustomer,
 } from "@/lib/api";
-import { CardFacts, Messages, SlowNotice, useNews } from "../parts";
+import { CardFacts, Messages, PassageText, Rules, SlowNotice, useNews } from "../parts";
 
 const when = (time: string) =>
   new Date(time).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
@@ -192,6 +195,7 @@ function Queue({ token, onSignOut }: { token: string; onSignOut: () => void }) {
         </p>
       )}
       {stats && <Counters stats={stats} now={loadedAt} />}
+      <SearchRules token={token} onSignOut={onSignOut} />
       <div className="columns">
         <section className="box" aria-label="Queue">
           <h2>Queue ({items?.length ?? "…"})</h2>
@@ -340,7 +344,10 @@ function Detail(props: {
                     {STATES[check.state].words}
                   </span>
                 </span>
-                <span>{check.text}</span>
+                <div>
+                  {check.text}
+                  {check.rules && check.rules.length > 0 && <Rules passages={check.rules} />}
+                </div>
               </li>
             ))}
           </ul>
@@ -460,6 +467,118 @@ function Counters({ stats, now }: { stats: Stats; now: number }) {
         ))}
       </dl>
       <p className="count">Demo activity, not a test result.</p>
+    </section>
+  );
+}
+
+/**
+ * Finds rules, never says what to decide. The field starts empty and only what the reviewer types
+ * is sent, so nothing about a customer goes out by itself.
+ */
+function SearchRules({ token, onSignOut }: { token: string; onSignOut: () => void }) {
+  const [text, setText] = useState("");
+  const [asked, setAsked] = useState(""); // the question that the passages belong to
+  const [found, setFound] = useState<{ is_found: boolean; passages: Passage[] } | null>(null);
+  const [short, setShort] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const question = text.trim();
+
+  async function run(step: () => Promise<void>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await step();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) onSignOut();
+      else setError((e as Error).message);
+    }
+    setBusy(false);
+  }
+
+  return (
+    <section className="box" aria-label="Search the rules">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!question || busy) return;
+          void run(async () => {
+            const news = await searchRules(token, question);
+            setFound(news);
+            setAsked(question);
+            setShort(null);
+          });
+        }}
+      >
+        <label htmlFor="rules">Search the rules</label>
+        <div className="row">
+          <input
+            id="rules"
+            type="search"
+            maxLength={300}
+            value={text}
+            aria-describedby="rules-note"
+            onChange={(e) => setText(e.target.value)}
+          />
+          <button type="submit" className="quiet" disabled={!question || busy}>
+            Search
+          </button>
+        </div>
+        <p className="count" id="rules-note">
+          Nirnay policy and RBI rules. Please type no customer details. This does not say what to
+          decide.
+        </p>
+      </form>
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      <div role="status">
+        {found && !found.is_found && (
+          <p>
+            {found.passages.length > 0
+              ? "No rule clearly answers this. The closest ones:"
+              : "No rule was found."}
+          </p>
+        )}
+        {found?.passages.map((p, i) => (
+          <PassageText key={i} passage={p} />
+        ))}
+        {short && (
+          <p className="sms">
+            <strong>Written by a language model, check the passages:</strong> {short}
+          </p>
+        )}
+        {short === "" && <p>No short answer is available. Please read the passages.</p>}
+      </div>
+      {found && (
+        <p className="buttons">
+          {found.is_found && short === null && (
+            <button
+              type="button"
+              className="quiet"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => setShort((await shortAnswer(token, asked)).text ?? ""))
+              }
+            >
+              Short answer (sends the question to Groq)
+            </button>
+          )}
+          <button
+            type="button"
+            className="quiet"
+            onClick={() => {
+              setFound(null);
+              setShort(null);
+              setText("");
+            }}
+          >
+            Clear
+          </button>
+        </p>
+      )}
     </section>
   );
 }

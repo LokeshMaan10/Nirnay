@@ -66,8 +66,8 @@ def session_view(db: Session, session_id: uuid.UUID) -> SessionResponse:
                 for fee in account.fees
             ],
         ),
-        messages=[MessageView(id=m.id, role=m.role, text=m.text) for m in messages],
-        prompt=None if here else _prompt(requests, account),
+        messages=[message_view(m) for m in messages],
+        prompt=None if here else _prompt(requests, account, messages[-1] if messages else None),
         waiting_for_person=[title(r) for r in requests if r.waiting_for == "human"],
         progress=progress.steps(newest),
         ending=EndingView(title=title(newest), text=end) if end else None,
@@ -91,9 +91,18 @@ def _extra(requests: list[ServiceRequest]) -> ExtraView | None:
     )
 
 
-def _prompt(requests: list[ServiceRequest], account) -> PromptView | None:
+def message_view(message: Message) -> MessageView:
+    return MessageView(id=message.id, role=message.role, text=message.text, info=message.info)
+
+
+def _prompt(
+    requests: list[ServiceRequest], account, last_message: Message | None
+) -> PromptView | None:
     """The buttons under the chat: for the open question, or after a decline."""
     request = next((r for r in requests if r.waiting_for not in (None, "human")), None)
+    if request is None and last_message is not None and last_message.info:
+        value = f"{service.ANSWERED}{last_message.id}"
+        return PromptView(kind="answered", buttons=[_button("person", value, "Talk to a person")])
     if request is None:
         newest = requests[-1] if requests else None
         if newest is None or not service.can_ask_person(newest):

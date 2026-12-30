@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app import limits, review, search, service
+from app import answers, limits, review, search, service
 from app.db import get_db
 from app.models import ServiceRequest
 from app.schemas import (
@@ -20,6 +20,7 @@ from app.schemas import (
     ReviewDetail,
     RuleQuestion,
     RulesFound,
+    ShortAnswer,
     Stats,
 )
 
@@ -69,6 +70,12 @@ def rules(body: RuleQuestion) -> RulesFound:
     """Search the policy and the RBI rules. It knows nothing about any customer or request."""
     found = search.search(body.question, first=3)
     return RulesFound(is_found=found.is_found, passages=[vars(p) for p in found.passages])
+
+
+@router.post("/rules/answer", response_model=ShortAnswer, dependencies=[Depends(signed_in)])
+def rules_answer(body: RuleQuestion, db: Session = Depends(get_db)) -> ShortAnswer:  # noqa: B008
+    """Only on a click. The language model gets the question and the passages, nothing else."""
+    return ShortAnswer(text=answers.for_reviewer(db, body.question))
 
 
 @router.get("/requests/{request_id}", response_model=ReviewDetail)

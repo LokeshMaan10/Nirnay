@@ -9,12 +9,20 @@ from datetime import date
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import extra, progress
+from app import extra, progress, search
 from app.engine import NAMES, Account, Fee, policy
 from app.models import AuditLog, ServiceRequest
 from app.money import indian
 from app.profiles import Profile
-from app.schemas import AnswerView, CheckView, DeclineReason, FactView, HistoryView, LimitChange
+from app.schemas import (
+    AnswerView,
+    CheckView,
+    DeclineReason,
+    FactView,
+    HistoryView,
+    LimitChange,
+    PassageView,
+)
 from app.view import title
 
 CARDS_USED, PAYMENTS = "Share of card limits in use", "Payments"
@@ -220,6 +228,30 @@ def _bills(profile: Profile | None) -> tuple[str, str]:
 # ---------- the bank's rules ----------
 
 
+# A line of the bank's rules: state, text, and the section of our policy that it comes from.
+Line = tuple[str, str, str]
+
+# Which paragraphs of the RBI rules belong to a section. A fixed table, so nothing can pick a
+# wrong rule. Proposed by the builder; the owner reads it before it goes live.
+RBI_RULES = {
+    "3.1": ("68", "71"),  # block a lost card at once; a new one only if the customer agrees
+    "3.2": ("69",),  # ways to report that somebody else uses the card
+    "4.1": ("12(2)",),  # look at the limits at other banks too
+    "4.2": ("34",),  # never raise a limit without the customer's consent
+    "5.2": ("67",),  # tell the customer why a card is blocked
+}
+RBI_LATE_FEE = "23(5)"  # only after more than three days
+
+
+def _rules(place: str, is_late_fee: bool) -> list[PassageView]:
+    """Word for word. The RBI text may be missing on this computer, then only our policy."""
+    others = RBI_RULES.get(place, ())
+    if is_late_fee and place in ("2.1", "2.2", "2.3"):
+        others = (*others, RBI_LATE_FEE)
+    found = [search.rule("nirnay", place), *(search.rule("rbi", other) for other in others)]
+    return [PassageView(**vars(p)) for p in found if p]
+
+
 def checks(request: ServiceRequest, account: Account, today: date) -> list[CheckView]:
     """state: ok, person (this sends it to a person), against (the policy says no) or unknown."""
     lines = _general(request, account)
@@ -227,28 +259,33 @@ def checks(request: ServiceRequest, account: Account, today: date) -> list[Check
         rules = {"fee_refund": _fee, "card_replacement": _card, "limit_increase": _limit}
         if request.intent in rules:
             lines += rules[request.intent](request.fields, account, today)
-    return [CheckView(state=state, text=text) for state, text in lines]
+    fee = _find_fee(request.fields, account)
+    is_late = fee is not None and "late" in fee.kind.lower()
+    return [
+        CheckView(state=state, text=text, rules=_rules(place, is_late))
+        for state, text, place in lines
+    ]
 
 
-def _general(request: ServiceRequest, account: Account) -> list[tuple[str, str]]:
+def _general(request: ServiceRequest, account: Account) -> list[Line]:
     active = account.status == "active"
     lines = [
-        ("ok" if active else "person", f"The card is {account.status.replace('_', ' ')}"),
-        ("ok", "The trust check gave no warning"),
+        ("ok" if active else "person", f"The card is {account.status.replace('_', ' ')}", "5.2"),
+        ("ok", "The trust check gave no warning", "5.3"),
     ]
     if request.trust_tier >= 2:
         words = TRUST.get(request.trust_reason, request.trust_reason)
-        lines[1] = ("person", f"The trust check gave a warning: {words}")
+        lines[1] = ("person", f"The trust check gave a warning: {words}", "5.3")
     return lines
 
 
-def _fee(fields: dict, account: Account, today: date) -> list[tuple[str, str]]:
+def _fee(fields: dict, account: Account, today: date) -> list[Line]:
     fee = _find_fee(fields, account)
     if fee is None:
         lines = [
-            ("unknown", "The amount, because it is unclear which fee is meant"),
-            ("unknown", "The age of the fee"),
-            ("unknown", "Whether the fee was already refunded"),
+            ("unknown", "The amount, because it is unclear which fee is meant", "2.7"),
+            ("unknown", "The age of the fee", "2.4"),
+            ("unknown", "Whether the fee was already refunded", "2.6"),
         ]
     else:
         age = (today - fee.charged_on).days
@@ -257,72 +294,85 @@ def _fee(fields: dict, account: Account, today: date) -> list[tuple[str, str]]:
             (
                 "against" if _is_too_old(fee, today) else "ok",
                 f"The fee is {age} days old (at most {policy.FEE_MAX_AGE_DAYS})",
+                "2.4",
             ),
-            ("ok", "This fee was not refunded before")
+            ("ok", "This fee was not refunded before", "2.6")
             if fee.refunded_on is None
-            else ("against", f"This fee was already refunded: {_day(fee.refunded_on, today)}"),
+            else (
+                "against",
+                f"This fee was already refunded: {_day(fee.refunded_on, today)}",
+                "2.6",
+            ),
         ]
     wait = policy.FEE_REFUND_WAIT_DAYS
     days = _other_refund(fee, account, today)
     if days is not None:
         text = f"Another fee was refunded {_ago(days)} (one refund in {wait} days)"
-        return [*lines, ("against", text)]
-    return [*lines, ("ok", f"No other refund in the last {wait} days")]
+        return [*lines, ("against", text, "2.5")]
+    return [*lines, ("ok", f"No other refund in the last {wait} days", "2.5")]
 
 
-def _amount(amount: int) -> tuple[str, str]:
+def _amount(amount: int) -> Line:
     automatic, with_code = policy.FEE_AUTOMATIC_UP_TO, policy.FEE_OTP_UP_TO
     if amount > with_code:
         return (
             "person",
             f"The fee is {_rupees(amount)} (a person decides above {indian(with_code)})",
+            "2.3",
         )
     if amount > automatic:
         return (
             "ok",
             f"The fee is {_rupees(amount)} (up to {indian(with_code)} the policy asks for a code)",
+            "2.2",
         )
-    return "ok", f"The fee is {_rupees(amount)} (up to {indian(automatic)} needs no code)"
+    return "ok", f"The fee is {_rupees(amount)} (up to {indian(automatic)} needs no code)", "2.1"
 
 
-def _card(fields: dict, account: Account, today: date) -> list[tuple[str, str]]:
+def _card(fields: dict, account: Account, today: date) -> list[Line]:
     reason = fields.get("card_reason")
     if reason in policy.CARD_REASONS_FOR_HUMAN:
-        first = ("person", "Someone else may have the card details (a person decides)")
+        first = ("person", "Someone else may have the card details (a person decides)", "3.2")
     elif reason in policy.CARD_REASONS:
-        first = ("ok", f"The reason is clear: {CARD_REASONS[reason]}")
+        first = ("ok", f"The reason is clear: {CARD_REASONS[reason]}", "3.1")
     else:
-        first = ("unknown", "The reason, because the customer did not make it clear")
+        first = ("unknown", "The reason, because the customer did not make it clear", "3.6")
 
     days, changed = policy.ADDRESS_CHANGE_DAYS, account.address_changed_on
     if changed is None:
-        address = ("ok", "The address never changed")
+        address = ("ok", "The address never changed", "3.3")
     else:
         recent = (today - changed).days <= days
         address = (
             "person" if recent else "ok",
             f"The address changed {_ago((today - changed).days)} "
             f"(a person decides up to {days} days after a change)",
+            "3.3",
         )
     count, most = _recent_cards(account, today), policy.REPLACEMENTS_FOR_HUMAN
     cards = (
         "person" if count >= most else "ok",
         f"New cards in the last {policy.REPLACEMENT_WINDOW_DAYS} days: {count} "
         f"(a person decides from {most})",
+        "3.4",
     )
     return [first, address, cards]
 
 
-def _limit(fields: dict, account: Account, today: date) -> list[tuple[str, str]]:
+def _limit(fields: dict, account: Account, today: date) -> list[Line]:
     now, wanted = account.credit_limit, fields.get("requested_limit")
     if wanted is None:
-        above = ("unknown", "Whether the wanted limit is above the current one")
+        above = ("unknown", "Whether the wanted limit is above the current one", "4.2")
     elif wanted > now:
-        above = ("ok", f"The wanted limit, {_rupees(wanted)}, is above the current {_rupees(now)}")
+        above = (
+            "ok",
+            f"The wanted limit, {_rupees(wanted)}, is above the current {_rupees(now)}",
+            "4.2",
+        )
     else:
         text = f"The wanted limit, {_rupees(wanted)}, is not above the current {_rupees(now)}"
-        above = ("person", text)
-    return [("person", "A person decides every limit increase"), above]
+        above = ("person", text, "4.2")
+    return [("person", "A person decides every limit increase", "4.1"), above]
 
 
 # ---------- what to look at ----------

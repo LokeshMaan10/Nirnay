@@ -4,6 +4,8 @@ bge-small-en-v1.5 (MIT licence), run with onnxruntime, so the server needs no Py
 is too big for git: scripts/get_search_model.py downloads it when the server is built.
 """
 
+import ctypes
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -33,6 +35,16 @@ def load(folder: Path) -> None:
         str(folder / "search" / "model.onnx"), options, providers=["CPUExecutionProvider"]
     )
     _tokenizer = tokenizer
+    _give_memory_back()
+
+
+def _give_memory_back() -> None:
+    """Loading leaves about 60 MB behind that Linux only takes back when asked."""
+    if sys.platform == "linux":
+        try:
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except (OSError, AttributeError):
+            pass  # another C library: then it just uses more memory
 
 
 def is_loaded() -> bool:

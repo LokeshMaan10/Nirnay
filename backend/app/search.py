@@ -50,12 +50,17 @@ _numbers = np.zeros((0, 0), dtype=np.float32)
 _words = None
 
 
-def load(folder: Path) -> None:
-    """All documents that are there. The RBI text is not in git, so its file may be missing."""
+def load(folder: Path, more: dict[str, str] | None = None) -> None:
+    """All documents in the folder, and more of them by name, from the database. The RBI text is
+    not in git, so on the server it comes from there. A file in the folder counts first."""
     global _passages, _numbers, _words
     passages, numbers = [], []
-    for path in sorted(folder.glob("passages_*.json")):
-        saved = json.loads(path.read_text(encoding="utf-8"))
+    texts = {
+        path.stem.removeprefix("passages_"): path.read_text(encoding="utf-8")
+        for path in folder.glob("passages_*.json")
+    }
+    for _, text in sorted({**(more or {}), **texts}.items()):
+        saved = json.loads(text)
         passages += [Passage(**p) for p in saved["passages"]]
         numbers.append(np.array(saved["numbers"], dtype=np.float32))
     _passages = passages
@@ -65,6 +70,12 @@ def load(folder: Path) -> None:
 
 def is_loaded() -> bool:
     return bool(_passages)
+
+
+def rule(document: str, place: str) -> Passage | None:
+    """One section, found by its number. A long one was cut into parts that overlap, and then
+    this is the first part."""
+    return next((p for p in _passages if (p.document, p.place) == (document, place)), None)
 
 
 def search(question: str, first: int = FIRST) -> Found:

@@ -19,14 +19,13 @@ from app.schemas import (
     CardView,
     DeclineView,
     FeeView,
-    MessageView,
     MissingView,
     OptionView,
     QueueItem,
     ReviewDetail,
     Stats,
 )
-from app.view import title
+from app.view import message_view, title
 
 TOKEN_SECONDS = 8 * 3600
 SUPPORT_LINE = "Decision support only. This band must not be the only reason to decline."
@@ -294,7 +293,7 @@ def detail(db: Session, request_id: int) -> ReviewDetail:
         ),
         address_changed_on=account.address_changed_on,
         replaced_on=list(account.replaced_on),
-        messages=[MessageView(id=m.id, role=m.role, text=m.text) for m in messages],
+        messages=[message_view(m) for m in messages],
         person_here=service.person_is_here(session),
         action=action,
         obstacle=_obstacle(db, request, account) if action and is_open else None,

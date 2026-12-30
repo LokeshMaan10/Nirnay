@@ -16,10 +16,11 @@ def load_models(folder: Path = REPO / "models") -> None:
     """Load each model once, at startup. A model that can't be loaded never stops the app."""
     settings = get_settings()
     loaders = {
+        # First, because loading it takes much more memory for a moment than it needs afterwards.
+        "search": lambda: meaning.load(folder),
         "intent": lambda: intent.load(folder),
         "risk": lambda: risk.load(folder, settings.risk_model_version),
         "attack": lambda: attack.load(folder),
-        "search": lambda: meaning.load(folder),
     }
     for name, load in loaders.items():
         if name not in settings.models:

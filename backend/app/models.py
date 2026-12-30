@@ -72,6 +72,8 @@ class Message(Base):
     text: Mapped[str] = mapped_column(Text, nullable=False)
     # Sent by the page, so that sending the same message again does not save it twice.
     client_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    # Only for an answer from the documents: its passages, and if the language model wrote it.
+    info: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -217,3 +219,25 @@ class AuditLog(Base):
     next_step: Mapped[str] = mapped_column(Text)
     reason: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SavedAnswer(Base):
+    """An answer of the language model, so that an equal question is not sent again. The key is a
+    hash of the question and the passages; the question itself is not kept here."""
+
+    __tablename__ = "saved_answers"
+
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    content: Mapped[str] = mapped_column(Text)
+    model: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Document(Base):
+    """Passages of a document that is not in git, such as the RBI rules. See load_documents.py."""
+
+    __tablename__ = "documents"
+
+    name: Mapped[str] = mapped_column(Text, primary_key=True)
+    content: Mapped[str] = mapped_column(Text)  # the file of rag/build.py, as it is
+    loaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

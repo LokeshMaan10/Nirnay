@@ -109,7 +109,7 @@ somebody writes to a person in the chat. Nothing else is sent: no account, no fe
 - **Attack detector** (`attack/`, `models/`): recognises messages that try to steer the system.
 - **Search in documents** (`rag/`, `backend/app/search.py`): finds the section of our
   [policy](docs/policy/nirnay-policy.md) or the paragraph of the RBI card rules that answers a
-  question. For now only the reviewer's API uses it. See [Search in documents](#search-in-documents).
+  question, for customers in the chat and for reviewers. It informs and decides nothing. See [Search in documents](#search-in-documents).
 - **Risk model** (`risk/`, `models/`): estimates the risk of default and gives its reasons
   in plain words, to support a human reviewer.
 - **Deployment files**: `render.yaml`, a CI workflow, and the steps in
@@ -268,7 +268,20 @@ texts into numbers, so that a question finds a text with the same meaning but ot
 
 The limit for "not found" keeps 44 of these 46 and refuses 11 of 14 questions without an answer. The test
 with 40 new questions comes later. Without the model the search compares words. The text of the RBI rules
-is not in this repository: `rag/build.py` makes it from the page above.
+is not in this repository: `rag/build.py` makes it from the page above, and
+`backend/scripts/load_documents.py` puts it into the database.
+
+**In the chat** (`backend/app/answers.py`) Nirnay answers questions about the rules. In doubt a message counts as
+a request, so nothing gets lost. An answer creates no request and changes nothing. A language model may write up
+to three sentences from the passages; plain code refuses them if a section or a number is invented, or if they sound
+like a decision or advice. Then, and without the language model, the best matching rule itself is shown, which is not
+always the right one. If nothing is found, Nirnay says so and offers the three requests and a person.
+
+**On the reviewer page** every check opens its policy section, from a fixed table. A search field shows three
+passages word for word. Nirnay gives no recommendation there.
+
+Practice cases, language model off: the 100 cases by the owner end exactly as before. Of the 200 AI-written cases six end
+differently, all of them general questions; five are answered now. No wrong approval, action or decline in either file.
 
 ## Deep models, compared offline
 

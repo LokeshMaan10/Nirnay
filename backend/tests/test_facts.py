@@ -306,6 +306,8 @@ def test_every_customer_and_request(start, understand, reviewer, profile, intent
     assert body["summary"] and len(body["checks"]) >= 4 and 1 <= len(body["to_check"]) <= 3
     assert {line["state"] for line in body["checks"]} <= {"ok", "person", "against", "unknown"}
 
+    for line in body["checks"]:
+        del line["rules"]  # the public text of a rule may say "income"; it is about no customer
     text = str({k: v for k, v in body.items() if k != "decline_reasons"}).lower()
     assert ("yearly income" in text) == (intent == "limit_increase")
     if intent != "limit_increase":

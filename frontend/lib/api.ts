@@ -16,7 +16,15 @@ export type Choice = {
   options: { value: string | number; label: string }[];
 };
 export type Chosen = Record<string, string | number | null>;
-export type Message = { id: number; role: "customer" | "assistant"; text: string };
+/** One section of the Nirnay policy or of the RBI rules, word for word. */
+export type Passage = { document: string; place: string; title: string; text: string };
+export type Message = {
+  id: number;
+  role: "customer" | "assistant";
+  text: string;
+  /** Only for an answer from the documents. by_model: a language model wrote the sentences. */
+  info?: { by_model: boolean; passages: Passage[] } | null;
+};
 export type Button = { action: string; value: string; label: string };
 export type Card = {
   status: string;
@@ -66,7 +74,11 @@ export type Stats = {
 };
 
 export type Fact = { label: string; value: string; share?: number | null };
-export type Check = { state: "ok" | "person" | "against" | "unknown"; text: string };
+export type Check = {
+  state: "ok" | "person" | "against" | "unknown";
+  text: string;
+  rules?: Passage[];
+};
 
 /** What the customer says about a question. Nobody has checked it. */
 export type Said = {
@@ -209,6 +221,14 @@ export const getStats = (token: string) =>
 
 export const getRequest = (token: string, id: number) =>
   request<ReviewDetail>(`/review/requests/${id}`, undefined, token);
+
+/** The three best passages. Only the typed question is sent. */
+export const searchRules = (token: string, question: string) =>
+  request<{ is_found: boolean; passages: Passage[] }>("/review/rules", { question }, token);
+
+/** A short text by a language model. text null: there is no usable answer. */
+export const shortAnswer = (token: string, question: string) =>
+  request<{ text: string | null }>("/review/rules/answer", { question }, token);
 
 /** Sets something that is missing. This decides nothing. */
 export const fillIn = (token: string, id: number, name: string, value: string) =>

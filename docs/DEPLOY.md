@@ -99,6 +99,15 @@ Merging into `main` starts both deployments. Render runs the new migration, whic
 adds tables and columns and deletes nothing. The page and the backend don't
 finish at the same moment, so the page can show an error for a few minutes.
 
+### The RBI rules
+
+Their text is not in git. Without it Nirnay only knows its own policy. Once, on the laptop:
+
+1. `python rag/build.py FOLDER rbi` writes `models/passages_rbi.json` (FOLDER holds the saved RBI page).
+2. In `backend/`, with `DATABASE_URL` set to the production database for this one command:
+   `python scripts/load_documents.py`. It must say that 156 passages are in the database.
+3. Restart the service in Render. It reads the text when it starts.
+
 ## 6. Check that it works
 
 1. Open `<backend address>/health`: `db`, `intent`, `risk`, `attack` and `search` must all be `ok`.

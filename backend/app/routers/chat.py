@@ -70,10 +70,11 @@ def chat(
     limits.messages.check(limits.address(request))
     button = service.Button(body.button.action, body.button.value) if body.button else None
     try:
-        answer = None
+        answer = reply = None
         if body.text is not None:  # may take seconds, so before the lock is taken
             answer = service.read_first(db, body.session_id, body.client_id, body.text)
-        service.handle(db, body.session_id, body.client_id, body.text, button, answer)
+            reply = service.answer_first(db, body.session_id, body.client_id, body.text, answer)
+        service.handle(db, body.session_id, body.client_id, body.text, button, answer, reply)
         db.commit()
     except (service.NotFound, service.NotPossible):
         db.rollback()

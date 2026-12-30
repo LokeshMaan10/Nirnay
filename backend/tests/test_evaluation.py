@@ -159,6 +159,7 @@ def test_cases_run_and_are_counted(client, customers, models, tmp_path):
         "false_escalation": (1, 5, [12]),
         "unexpected_question": (0, 11, []),
         "as_expected": (8, 12, [1, 2, 3, 4, 5, 6, 7, 8]),
+        "answered": (0, 12, []),
         "missing_otp": (0, 2, []),
     }
     assert metrics["false_autonomy"]["reached_a_decision"] == 7

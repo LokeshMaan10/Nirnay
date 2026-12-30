@@ -117,10 +117,25 @@ class CardView(BaseModel):
     fees: list[FeeView]
 
 
+class PassageView(BaseModel):
+    document: str  # nirnay or rbi
+    place: str
+    title: str
+    text: str
+
+
+class InfoView(BaseModel):
+    """Only for an answer from the documents: the rules it is based on, word for word."""
+
+    by_model: bool  # a language model wrote the sentences, and the page must say so
+    passages: list[PassageView]
+
+
 class MessageView(BaseModel):
     id: int
     role: str
     text: str
+    info: InfoView | None = None
 
 
 class ButtonView(BaseModel):
@@ -130,7 +145,7 @@ class ButtonView(BaseModel):
 
 
 class PromptView(BaseModel):
-    kind: str  # guess, intent, fee, card_reason, limit, confirm, otp or declined
+    kind: str  # guess, intent, fee, card_reason, limit, confirm, otp, declined or answered
     buttons: list[ButtonView]
     demo_sms: str | None = None  # the mock one-time code: this demo sends no real SMS
 
@@ -217,18 +232,17 @@ class RuleQuestion(BaseModel):
     ]
 
 
-class PassageView(BaseModel):
-    document: str  # nirnay or rbi
-    place: str
-    title: str
-    text: str
-
-
 class RulesFound(BaseModel):
     """Rules word for word, never advice. is_found false: probably nothing answers the question."""
 
     is_found: bool
     passages: list[PassageView]
+
+
+class ShortAnswer(BaseModel):
+    """text: written by a language model from the passages. Empty: there is no usable answer."""
+
+    text: str | None
 
 
 class FactView(BaseModel):
@@ -247,6 +261,7 @@ class CheckView(BaseModel):
 
     state: Literal["ok", "person", "against", "unknown"]
     text: str
+    rules: list[PassageView] = []  # from a fixed table. Empty for older decisions
 
 
 class AnswerView(BaseModel):

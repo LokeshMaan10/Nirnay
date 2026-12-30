@@ -3,7 +3,7 @@
 // Small pieces that the chat page and the reviewer page share.
 
 import { useEffect, useRef, useState } from "react";
-import type { Card, Message, Step } from "@/lib/api";
+import type { Card, Message, Passage, Step } from "@/lib/api";
 
 const SLOW_AFTER_MS = 3000;
 const FAST_MS = 4000;
@@ -91,9 +91,55 @@ export function Messages({ messages, steady }: { messages: Message[]; steady?: b
         <li key={m.id} className={m.role}>
           <span className="who">{WHO[m.role] ?? "Nirnay"}</span>
           {m.text}
+          {m.info && (
+            <>
+              <span className="count">
+                {m.info.by_model && "Written by a language model from the rules below. "}
+                For information only. Nothing was decided.
+              </span>
+              {/* Without the language model, the message is the rule itself. */}
+              {m.info.by_model && <Rules passages={m.info.passages} />}
+            </>
+          )}
         </li>
       ))}
     </ul>
+  );
+}
+
+const DOCUMENTS: Record<string, string> = {
+  nirnay: "Nirnay policy",
+  rbi: "RBI rules for all banks",
+};
+
+/** Sections of the documents, word for word, always with the name of the document. */
+export function Rules({ passages }: { passages: Passage[] }) {
+  return (
+    <div className="rules">
+      {passages.map((p, i) => (
+        <details key={i}>
+          <summary>
+            {DOCUMENTS[p.document] ?? p.document} {p.place}
+          </summary>
+          <blockquote>
+            <span className="count">{p.title}</span>
+            {p.text}
+          </blockquote>
+        </details>
+      ))}
+    </div>
+  );
+}
+
+export function PassageText({ passage: p }: { passage: Passage }) {
+  return (
+    <blockquote>
+      <strong>
+        {DOCUMENTS[p.document] ?? p.document} {p.place}
+      </strong>
+      <span className="count">{p.title}</span>
+      {p.text}
+    </blockquote>
   );
 }
 

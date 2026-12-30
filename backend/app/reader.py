@@ -310,8 +310,21 @@ def read(text: str, visitor: str) -> Answer:
 
 
 def _ask(text: str, visitor: str) -> Answer:
+    def read_form(response: httpx.Response, model: str) -> Reading | None:
+        content = form_in(response) if response.status_code in (200, 400) else None
+        return check(content, text, model) if content is not None else None
+
+    reading, status, model, ms = ask_models(
+        "Reader", lambda model, seconds: _post(model, text, seconds), read_form, visitor
+    )
+    return Answer(status, reading, model, ms)
+
+
+def ask_models(name: str, post, read, visitor: str) -> tuple[object | None, str, str | None, int]:
+    """Both models in turn, within the limits: (result, used/limit/failed, model, milliseconds).
+    post(model, seconds) sends it. read(response, model) checks it: None or an error: failed."""
     started = time.monotonic()
-    worst = LIMIT
+    worst = "limit"
     for model in MODELS:
         left = SECONDS - (time.monotonic() - started)
         if model == MODELS[0]:
@@ -321,24 +334,23 @@ def _ask(text: str, visitor: str) -> Answer:
         begun = time.monotonic()
         try:
             # In a thread of its own, because a timeout of httpx counts only between two pieces.
-            response = _workers.submit(_post, model, text, left).result(timeout=left)
+            response = _workers.submit(post, model, left).result(timeout=left)
             status = str(response.status_code)
             if response.status_code == 429:
                 with _guard:
                     _not_before[model] = time.monotonic() + _wait(response)
             else:
-                worst = FAILED
-            content = form_in(response) if response.status_code in (200, 400) else None
-            if content is not None:
-                reading = check(content, text, model)
+                worst = "failed"
+            result = read(response, model)
+            if result is not None:
                 ms = round((time.monotonic() - started) * 1000)
-                log.info("Reader: %s, used, %d ms", model, ms)
-                return Answer("used", reading, model, ms)
+                log.info("%s: %s, used, %d ms", name, model, ms)
+                return result, "used", model, ms
         except Exception as exc:  # only its type: the text could contain the message
-            worst, status = FAILED, type(exc).__name__
-        log.warning("Reader: %s, %s, %d ms", model, status, (time.monotonic() - begun) * 1000)
-    ms = round((time.monotonic() - started) * 1000)
-    return Answer(worst.status, milliseconds=ms)
+            worst, status = "failed", type(exc).__name__
+        ms = (time.monotonic() - begun) * 1000
+        log.warning("%s: %s, %s, %d ms", name, model, status, ms)
+    return None, worst, None, round((time.monotonic() - started) * 1000)
 
 
 def _wait(response: httpx.Response) -> float:
@@ -356,6 +368,13 @@ def client() -> httpx.Client:
 
 
 def _post(model: str, text: str, seconds: float) -> httpx.Response:
+    return send(model, PROMPT, {"customer_message": text}, Form, "customer_request", seconds)
+
+
+def send(
+    model: str, prompt: str, data: dict, form: type[BaseModel], name: str, seconds: float
+) -> httpx.Response:
+    """One call. data goes as JSON, so nothing in it can pretend to be the end of the message."""
     key = get_settings().groq_api_key.get_secret_value().strip()
     return client().post(
         URL,
@@ -363,20 +382,12 @@ def _post(model: str, text: str, seconds: float) -> httpx.Response:
         json={
             "model": model,
             "messages": [
-                {"role": "system", "content": PROMPT},
-                # As JSON, so the message can't pretend to end here.
-                {
-                    "role": "user",
-                    "content": json.dumps({"customer_message": text}, ensure_ascii=False),
-                },
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
             ],
             "response_format": {
                 "type": "json_schema",
-                "json_schema": {
-                    "name": "customer_request",
-                    "strict": True,
-                    "schema": Form.model_json_schema(),
-                },
+                "json_schema": {"name": name, "strict": True, "schema": form.model_json_schema()},
             },
             "temperature": 0,
             "reasoning_effort": "low",
