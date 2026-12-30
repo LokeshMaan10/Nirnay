@@ -3,6 +3,7 @@
 import hashlib
 import hmac
 import time
+import uuid
 from datetime import timedelta
 
 from sqlalchemy import func, select
@@ -48,6 +49,7 @@ WHY = {
     "other_request": "The request is not about a fee, a new card or a limit.",
     "otp_expired": "The one-time code was too old.",
     "otp_failed": "The one-time code was wrong three times.",
+    "person_took_over": "A person took over the chat before Nirnay had finished.",
     "request_conflict": "The customer's words and the intent model did not agree.",
     "request_guessed": "It is not certain what the customer wants.",
     "two_requests": "The customer asked for more than one thing.",
@@ -101,7 +103,7 @@ def _priority(request: ServiceRequest) -> tuple[int, int]:
 def queue(db: Session) -> list[QueueItem]:
     is_waiting = ServiceRequest.waiting_for == "human"
     waiting = db.execute(
-        select(ServiceRequest, Customer.profile, Customer.label)
+        select(ServiceRequest, DemoSession, Customer.profile, Customer.label)
         .join(DemoSession, DemoSession.id == ServiceRequest.session_id)
         .join(Customer, Customer.id == DemoSession.customer_id)
         .where(is_waiting)
@@ -124,8 +126,9 @@ def queue(db: Session) -> list[QueueItem]:
             band=risk["band"] if (risk := _risk(request)) else None,
             created_at=request.created_at,
             waiting_since=since.get(request.id, request.created_at),
+            person_here=service.person_is_here(session),
         )
-        for request, profile, label in sorted(waiting, key=lambda row: _priority(row[0]))
+        for request, session, profile, label in sorted(waiting, key=lambda row: _priority(row[0]))
     ]
 
 
@@ -249,6 +252,7 @@ def detail(db: Session, request_id: int) -> ReviewDetail:
     if request is None:
         raise service.NotFound
     session = db.get(DemoSession, request.session_id)
+    service.give_back_if_late(db, session)
     card = db.scalar(select(Card).where(Card.session_id == session.id))
     account = service.read_account(db, card)
     messages = db.scalars(
@@ -289,6 +293,7 @@ def detail(db: Session, request_id: int) -> ReviewDetail:
         address_changed_on=account.address_changed_on,
         replaced_on=list(account.replaced_on),
         messages=[MessageView(id=m.id, role=m.role, text=m.text) for m in messages],
+        person_here=service.person_is_here(session),
         action=action,
         obstacle=_obstacle(db, request, account) if action and is_open else None,
         buttons=buttons,
@@ -354,6 +359,19 @@ def fill_in(db: Session, request_id: int, name: str, value: str) -> None:
     service.fill_in(db, session, card, request, name, value)
 
 
+def change_chat(db: Session, request_id: int, action: str) -> None:
+    session, _, _ = _lock_waiting(db, request_id)
+    if action == "take_over":
+        service.take_over(db, session)
+    else:
+        service.give_back(db, session, "reviewer", "button")
+
+
+def write(db: Session, request_id: int, text: str, client_id: uuid.UUID) -> None:
+    session, _, _ = _lock_waiting(db, request_id)
+    service.write_as_person(db, session, text, client_id)
+
+
 def act(
     db: Session, request_id: int, action: str, note: str, decline_reason: str | None = None
 ) -> None:
@@ -395,3 +413,5 @@ def act(
     service.audit(
         db, request, "reviewer", next_step, f"reviewer_{outcome}", {"note": note, **seen}, outcome
     )
+    if not service.with_a_person(db, session.id):  # it was the last one of this chat
+        service.give_back(db, session, "reviewer", "decision", last=request)

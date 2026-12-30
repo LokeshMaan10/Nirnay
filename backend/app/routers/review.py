@@ -10,9 +10,11 @@ from app import limits, review, service
 from app.db import get_db
 from app.models import ServiceRequest
 from app.schemas import (
+    ChatChange,
     FillIn,
     LoginRequest,
     LoginResponse,
+    PersonMessage,
     QueueItem,
     ReviewAction,
     ReviewDetail,
@@ -92,6 +94,28 @@ def fill_in(
 ) -> ReviewDetail:
     """Something that is missing. This decides nothing."""
     return _change(db, request_id, lambda: review.fill_in(db, request_id, body.name, body.value))
+
+
+@router.post("/requests/{request_id}/chat", response_model=ReviewDetail)
+def change_chat(
+    request_id: int,
+    body: ChatChange,
+    _: None = Depends(signed_in),
+    db: Session = Depends(get_db),  # noqa: B008
+) -> ReviewDetail:
+    """A person takes over the chat of this request, or gives it back to Nirnay."""
+    return _change(db, request_id, lambda: review.change_chat(db, request_id, body.action))
+
+
+@router.post("/requests/{request_id}/messages", response_model=ReviewDetail)
+def write(
+    request_id: int,
+    body: PersonMessage,
+    _: None = Depends(signed_in),
+    db: Session = Depends(get_db),  # noqa: B008
+) -> ReviewDetail:
+    """The customer reads this. Words approve and change nothing."""
+    return _change(db, request_id, lambda: review.write(db, request_id, body.text, body.client_id))
 
 
 def _change(db: Session, request_id: int, step: Callable[[], None]) -> ReviewDetail:

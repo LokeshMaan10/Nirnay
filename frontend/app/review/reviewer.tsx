@@ -3,6 +3,7 @@
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import {
   ApiError,
+  changeChat,
   fillIn,
   getQueue,
   getRequest,
@@ -14,8 +15,9 @@ import {
   type Said,
   type Stats,
   type Verdict,
+  writeToCustomer,
 } from "@/lib/api";
-import { CardFacts, Messages, SlowNotice } from "../parts";
+import { CardFacts, Messages, SlowNotice, useNews } from "../parts";
 
 const when = (time: string) =>
   new Date(time).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
@@ -33,6 +35,14 @@ function howLong(since: string, now: number) {
         ? [Math.floor(minutes / 60), "hour"]
         : [Math.floor(minutes / (24 * 60)), "day"];
   return `${count} ${unit}${count === 1 ? "" : "s"}`;
+}
+
+/** A slow answer must not replace a newer one, or a request that was opened in the meantime. */
+function newer(now: ReviewDetail | null, news: ReviewDetail) {
+  if (now?.id !== news.id) return now;
+  const isOlder =
+    news.messages.length < now.messages.length || news.audit.length < now.audit.length;
+  return isOlder ? now : news;
 }
 
 // The token is only kept in memory: reloading the page means signing in again.
@@ -115,6 +125,10 @@ function Queue({ token, onSignOut }: { token: string; onSignOut: () => void }) {
     else setError((e as Error).message);
   }
 
+  function signOutIfOver(e: unknown) {
+    if (e instanceof ApiError && e.status === 401) onSignOut();
+  }
+
   async function show(id: number) {
     setError(null);
     try {
@@ -124,16 +138,30 @@ function Queue({ token, onSignOut }: { token: string; onSignOut: () => void }) {
     }
   }
 
-  /** Every step answers with the new state of the request. After a conflict, get it again. */
+  // While somebody writes with the customer, look for new messages.
+  const look = () => {
+    if (!open) return;
+    getRequest(token, open.id).then((news) => setOpen((now) => newer(now, news)), signOutIfOver);
+  };
+  useNews(open && open.buttons.length > 0 ? look : null, open?.person_here === true, 0);
+
+  /**
+   * Every step answers with the new state of the request. After a conflict, get it again.
+   * Says if it worked.
+   */
   async function change(id: number, step: Promise<ReviewDetail>) {
+    let worked = true;
     setError(null);
     try {
-      setOpen(await step);
+      const news = await step;
+      setOpen((now) => newer(now, news));
     } catch (e) {
+      worked = false;
       fail(e);
       if (e instanceof ApiError && e.status === 409) void getRequest(token, id).then(setOpen, fail);
     }
     setRefresh((n) => n + 1);
+    return worked;
   }
 
   return (
@@ -178,6 +206,7 @@ function Queue({ token, onSignOut }: { token: string; onSignOut: () => void }) {
                   <span className="count">
                     Waiting for {howLong(item.waiting_since ?? item.created_at, loadedAt)}
                   </span>
+                  {item.person_here && <span className="tag here">You are in this chat</span>}
                   {item.band && <span className="tag">Risk band {item.band}</span>}
                 </button>
               </li>
@@ -189,6 +218,8 @@ function Queue({ token, onSignOut }: { token: string; onSignOut: () => void }) {
           <Detail
             key={open.id}
             request={open}
+            onChat={(action) => change(open.id, changeChat(token, open.id, action))}
+            onWrite={(id, text) => change(open.id, writeToCustomer(token, open.id, id, text))}
             onDecide={(verdict) => change(open.id, review(token, open.id, verdict))}
             onFillIn={(name, value) => change(open.id, fillIn(token, open.id, name, value))}
           />
@@ -200,17 +231,24 @@ function Queue({ token, onSignOut }: { token: string; onSignOut: () => void }) {
 
 function Detail(props: {
   request: ReviewDetail;
-  onDecide: (verdict: Verdict) => Promise<void>;
-  onFillIn: (name: string, value: string) => Promise<void>;
+  onChat: (action: "take_over" | "give_back") => Promise<boolean>;
+  onWrite: (clientId: string, text: string) => Promise<boolean>;
+  onDecide: (verdict: Verdict) => Promise<boolean>;
+  onFillIn: (name: string, value: string) => Promise<boolean>;
 }) {
   const { request } = props;
   const { summary = [], checks = [], to_check = [], says = [], history = [] } = request;
   const isOpen = request.buttons.length > 0;
 
   // Go to the request when it is opened and again when it is finished: on a phone it is below
-  // the queue, and with a keyboard the pressed button is gone.
+  // the queue, and with a keyboard the pressed button is gone. But never take somebody away
+  // from what they are doing, when another person has finished it.
   const headingRef = useRef<HTMLHeadingElement>(null);
-  useEffect(() => headingRef.current?.focus(), [isOpen]);
+  const isNew = useRef(true);
+  useEffect(() => {
+    if (isNew.current || document.activeElement === document.body) headingRef.current?.focus();
+    isNew.current = false;
+  }, [isOpen]);
 
   const account = (
     <>
@@ -330,7 +368,11 @@ function Detail(props: {
       )}
 
       <Box title="Conversation">
-        <Messages messages={request.messages} />
+        <Messages messages={request.messages} steady={request.person_here} />
+        {/* It stays there when Nirnay takes over again, so that a half-written text is kept. */}
+        {isOpen && request.person_here !== undefined && (
+          <Write here={request.person_here} onChat={props.onChat} onWrite={props.onWrite} />
+        )}
       </Box>
 
       {history.length > 0 && (
@@ -430,9 +472,101 @@ const STATES = {
   unknown: { sign: "?", words: "Can't be checked", look: "" },
 };
 
+/** The chat with the customer. Far from the private note, and in another colour. */
+function Write(props: {
+  here: boolean;
+  onChat: (action: "take_over" | "give_back") => Promise<boolean>;
+  onWrite: (clientId: string, text: string) => Promise<boolean>;
+}) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  // A message that got no answer keeps its id, so sending it again saves it only once.
+  const failed = useRef<{ text: string; id: string } | null>(null);
+  const trimmed = text.trim();
+  // After a press the button is gone, so go on in the box, or at the other button.
+  const pressed = useRef(false);
+  const boxRef = useRef<HTMLTextAreaElement>(null);
+  const takeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (pressed.current) (props.here ? boxRef : takeRef).current?.focus();
+    pressed.current = false;
+  }, [props.here]);
+
+  async function change(action: "take_over" | "give_back") {
+    pressed.current = true;
+    setBusy(true);
+    await props.onChat(action);
+    setBusy(false);
+  }
+
+  if (!props.here) {
+    return (
+      <>
+        <p className="buttons">
+          <button
+            ref={takeRef}
+            type="button"
+            className="quiet"
+            disabled={busy}
+            onClick={() => void change("take_over")}
+          >
+            Take over chat
+          </button>
+        </p>
+        <p className="count">
+          Then you write with the customer yourself, and Nirnay is silent.
+          {trimmed && " Your unsent message is kept."}
+        </p>
+      </>
+    );
+  }
+  return (
+    <form
+      className="write"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const id = failed.current?.text === trimmed ? failed.current.id : crypto.randomUUID();
+        setBusy(true);
+        const worked = await props.onWrite(id, trimmed);
+        failed.current = worked ? null : { text: trimmed, id };
+        if (worked) setText("");
+        setBusy(false);
+      }}
+    >
+      <label htmlFor="write">Message to the customer. The customer will read this.</label>
+      <textarea
+        ref={boxRef}
+        id="write"
+        rows={3}
+        maxLength={1000}
+        value={text}
+        readOnly={busy}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <p className="count">
+        Words decide nothing: writing &quot;approved&quot; approves nothing. Only the buttons under
+        &quot;Your decision&quot; do. After 15 minutes without a message from you, Nirnay is back.
+      </p>
+      <p className="buttons">
+        <button type="submit" disabled={busy || !trimmed}>
+          Send to customer
+        </button>
+        <button
+          type="button"
+          className="quiet"
+          disabled={busy}
+          onClick={() => void change("give_back")}
+        >
+          Give chat back to Nirnay
+        </button>
+      </p>
+    </form>
+  );
+}
+
 function FillIn(props: {
   missing: NonNullable<ReviewDetail["missing"]>;
-  onFillIn: (name: string, value: string) => Promise<void>;
+  onFillIn: (name: string, value: string) => Promise<boolean>;
 }) {
   const { name, question, options, above, at_most: atMost } = props.missing;
   const [value, setValue] = useState("");
@@ -495,7 +629,7 @@ function FillIn(props: {
 
 function Decide(props: {
   request: ReviewDetail;
-  onDecide: (verdict: Verdict) => Promise<void>;
+  onDecide: (verdict: Verdict) => Promise<boolean>;
 }) {
   const { request } = props;
   const reasons = request.decline_reasons ?? [];

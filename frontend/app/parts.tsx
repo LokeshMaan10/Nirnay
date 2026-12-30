@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import type { Card, Message, Step } from "@/lib/api";
 
 const SLOW_AFTER_MS = 3000;
+const FAST_MS = 4000;
+const SLOW_MS = 15_000;
 
 export function Header({ page }: { page?: string }) {
   return (
@@ -25,20 +27,69 @@ export function Header({ page }: { page?: string }) {
   );
 }
 
-export function Messages({ messages }: { messages: Message[] }) {
-  // Keep the newest message in view once the list is long enough to scroll.
+/**
+ * Calls look() again and again: every 4 seconds if fast, else every 15, and at once when the
+ * visitor comes back to the tab. In a hidden tab it is always 15 seconds, and hiddenLooks times.
+ */
+export function useNews(look: (() => void) | null, fast: boolean, hiddenLooks: number) {
+  const newest = useRef(look);
+  useEffect(() => {
+    newest.current = look;
+  });
+  const isOn = look !== null;
+  useEffect(() => {
+    if (!isOn) return;
+    let last = Date.now();
+    let hidden = 0;
+    const tick = () => {
+      const visible = document.visibilityState === "visible";
+      const wait = fast && visible ? FAST_MS : SLOW_MS;
+      if (Date.now() - last < wait - 500) return; // timers are not exact
+      if (visible) hidden = 0;
+      else if (++hidden > hiddenLooks) return;
+      last = Date.now();
+      newest.current?.();
+    };
+    const timer = setInterval(tick, fast ? FAST_MS : SLOW_MS);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [isOn, fast, hiddenLooks]);
+}
+
+const WHO: Record<string, string> = {
+  customer: "Customer",
+  assistant: "Nirnay",
+  person: "Person from our team",
+};
+
+/** steady: the list keeps its height, so that new messages don't move what is below. */
+export function Messages({ messages, steady }: { messages: Message[]; steady?: boolean }) {
+  // Keep the newest message in view, unless the reader has scrolled up to an older one.
   const listRef = useRef<HTMLUListElement>(null);
+  const atEnd = useRef(true);
   useEffect(() => {
     const list = listRef.current;
-    if (list) list.scrollTop = list.scrollHeight;
-  }, [messages]);
+    if (list && atEnd.current) list.scrollTop = list.scrollHeight;
+  }, [messages.length, steady]);
 
   return (
-    <ul ref={listRef} className="messages" aria-live="polite" aria-label="Messages">
+    <ul
+      ref={listRef}
+      className={steady ? "messages steady" : "messages"}
+      aria-live="polite"
+      aria-label="Messages"
+      onScroll={(e) => {
+        const list = e.currentTarget;
+        atEnd.current = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+      }}
+    >
       {messages.length === 0 && <li className="empty">No messages yet.</li>}
       {messages.map((m) => (
         <li key={m.id} className={m.role}>
-          <span className="who">{m.role === "customer" ? "Customer" : "Nirnay"}</span>
+          <span className="who">{WHO[m.role] ?? "Nirnay"}</span>
           {m.text}
         </li>
       ))}

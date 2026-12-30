@@ -8,7 +8,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.engine import Account, policy
+from app.engine import NO_SUCH_FEE, Account, policy
 from app.engine.decide import ASK
 from app.models import AuditLog, Message, ServiceRequest
 from app.schemas import EndingView, StepView
@@ -53,6 +53,10 @@ def _rules_checked(request: ServiceRequest) -> bool:
         # Only a refused fee refund had its result before. Otherwise a question was open.
         fee = request.intent == "fee_refund" and request.fields.get("fee_id")
         return bool(fee) and understood(request)
+    if request.reason == "person_took_over":  # in the middle of a question, a yes or a code
+        name = {"fee_refund": "fee_id", "card_replacement": "card_reason"}
+        detail = request.fields.get(name.get(request.intent, "requested_limit"))
+        return understood(request) and detail not in (None, NO_SUCH_FEE)
     if request.reason == "account_blocked":
         return understood(request)  # one question may have been in vain
     return request.reason not in ASK
@@ -115,6 +119,7 @@ def ending(
             Message.conversation_id == conversation_id,
             Message.role == "assistant",
             Message.created_at == ended_at,
+            Message.text != "Nirnay is back. You can write a new request.",
         )
         .order_by(Message.id.desc())
         .limit(1)

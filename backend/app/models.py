@@ -59,7 +59,7 @@ class Conversation(Base):
 class Message(Base):
     __tablename__ = "messages"
     __table_args__ = (
-        CheckConstraint("role IN ('customer', 'assistant')", name="ck_messages_role"),
+        CheckConstraint("role IN ('customer', 'assistant', 'person')", name="ck_messages_role"),
         UniqueConstraint("conversation_id", "client_id", name="uq_messages_client_id"),
         Index("ix_messages_conversation_created", "conversation_id", "created_at"),
     )
@@ -89,6 +89,8 @@ class DemoSession(Base):
     conversation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("conversations.id"), unique=True)
     # The choices of a visitor who built a customer. Empty for the eight demo customers.
     custom: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    # A person has taken over the chat: when, or when they last wrote. Empty: Nirnay answers.
+    person_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), index=True
     )

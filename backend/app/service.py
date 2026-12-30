@@ -125,7 +125,92 @@ def lock(db: Session, session_id: uuid.UUID) -> tuple[DemoSession, Card]:
         .with_for_update()
         .execution_options(populate_existing=True)
     )
+    db.refresh(session)  # somebody may have taken over the chat while we waited
+    if session.person_at and not person_is_here(session):
+        give_back(db, session, "system", "time")
     return session, card
+
+
+# ---------- a person in the chat ----------
+
+PERSON_STAYS = timedelta(minutes=15)  # after their last message
+PERSON_JOINED = "A person has joined the chat."
+NIRNAY_IS_BACK = "Nirnay is back. You can write a new request."
+
+
+def person_is_here(session: DemoSession) -> bool:
+    """While a person is in the chat, Nirnay is silent."""
+    return session.person_at is not None and now() < session.person_at + PERSON_STAYS
+
+
+def give_back_if_late(db: Session, session: DemoSession) -> None:
+    """For everybody who only reads. There is no background job: the next look ends it."""
+    if session.person_at and not person_is_here(session):
+        lock(db, session.id)
+        db.commit()
+
+
+def take_over(db: Session, session: DemoSession) -> None:
+    """A person answers from now on. Nothing is decided by this."""
+    if person_is_here(session):
+        return  # pressed twice, or by two people
+    waiting = _open_question(db, session.id)
+    if waiting:  # this one is for the person now, too, and its code stops working
+        otp.forget(waiting.id)
+        _to_human(db, session, waiting, "person_took_over", message=None, actor="reviewer")
+    if asked := _with_extra_question(db, session.id):
+        extra.end(asked)
+    session.person_at = now()
+    say(db, session, "assistant", PERSON_JOINED)
+    for request in with_a_person(db, session.id):
+        audit(db, request, "reviewer", "none", "chat_taken_over", {}, "escalated")
+
+
+def write_as_person(db: Session, session: DemoSession, text: str, client_id: uuid.UUID) -> None:
+    """Only a message. Whatever it says, it approves and changes nothing."""
+    if _is_saved(db, session, client_id):
+        return
+    if not person_is_here(session):
+        raise NotPossible("The chat is back with Nirnay. Take it over again to write")
+    session.person_at = now()
+    say(db, session, "person", text, client_id)
+
+
+def give_back(
+    db: Session, session: DemoSession, actor: str, why: str, last: ServiceRequest | None = None
+) -> None:
+    """Requests that still wait stay in the queue. last: it was just decided."""
+    if session.person_at is None:
+        return
+    session.person_at = None
+    say(db, session, "assistant", NIRNAY_IS_BACK)
+    for request in [last] if last else with_a_person(db, session.id):
+        audit(db, request, actor, "none", "chat_given_back", {"why": why}, request.outcome)
+
+
+def with_a_person(db: Session, session_id: uuid.UUID) -> list[ServiceRequest]:
+    """The requests of this chat that are in the queue."""
+    query = (
+        select(ServiceRequest)
+        .where(ServiceRequest.session_id == session_id, ServiceRequest.waiting_for == "human")
+        .order_by(ServiceRequest.id)
+    )
+    return list(db.scalars(query.execution_options(populate_existing=True)))
+
+
+def _message_to_person(db: Session, session: DemoSession, text: str, client_id: uuid.UUID) -> None:
+    """Saved and nothing else: no model, no new request, no answer. Steering only warns."""
+    say(db, session, "customer", text, client_id)
+    if steering := trust.find_steering(text):
+        for request in with_a_person(db, session.id):
+            if request.trust_reason != steering:
+                _warn(request, steering)
+                audit(db, request, "customer", "none", "warning_in_chat", {}, "escalated")
+
+
+def _warn(request: ServiceRequest, steering: str) -> None:
+    request.trust_tier, request.trust_reason = 3, steering
+    request.tier = 3
 
 
 def read_account(db: Session, card: Card) -> Account:
@@ -152,32 +237,20 @@ def handle(
     button: Button | None = None,
 ) -> None:
     session, card = lock(db, session_id)
-    if db.scalar(
-        select(Message.id).where(
-            Message.conversation_id == session.conversation_id, Message.client_id == client_id
-        )
-    ):
+    if _is_saved(db, session, client_id):
         return  # sent again after a timeout: it was handled the first time
+    if person_is_here(session):
+        if button is not None:
+            raise NotPossible("A person is in the chat")
+        _message_to_person(db, session, _hide_codes(db, session_id, text), client_id)
+        return
 
-    waiting = db.scalar(
-        select(ServiceRequest)
-        .where(
-            ServiceRequest.session_id == session_id,
-            ServiceRequest.waiting_for.is_not(None),
-            ServiceRequest.waiting_for != "human",
-        )
-        .execution_options(populate_existing=True)
-    )
+    waiting = _open_question(db, session_id)
     if button is not None:
         _press(db, session, card, waiting, button, client_id)
         return
 
-    codes = db.execute(
-        select(ServiceRequest.id, ServiceRequest.otp_hash).where(
-            ServiceRequest.session_id == session_id, ServiceRequest.otp_hash.is_not(None)
-        )
-    ).all()
-    safe = otp.hide(text, [tuple(row) for row in codes])
+    safe = _hide_codes(db, session_id, text)
     if safe != text and waiting is not None and waiting.waiting_for == "otp":
         # The customer typed the code into the message box instead of the code box.
         only_code = "".join(filter(str.isdigit, text))
@@ -222,14 +295,38 @@ def handle(
     _continue(db, session, card, request, {"text": safe})
 
 
-def _with_extra_question(db: Session, session_id: uuid.UUID) -> ServiceRequest | None:
-    """The request in the queue for which Nirnay still asks the customer something."""
-    waiting = db.scalars(
+def _is_saved(db: Session, session: DemoSession, client_id: uuid.UUID) -> bool:
+    query = select(Message.id).where(
+        Message.conversation_id == session.conversation_id, Message.client_id == client_id
+    )
+    return db.scalar(query) is not None
+
+
+def _hide_codes(db: Session, session_id: uuid.UUID, text: str) -> str:
+    codes = db.execute(
+        select(ServiceRequest.id, ServiceRequest.otp_hash).where(
+            ServiceRequest.session_id == session_id, ServiceRequest.otp_hash.is_not(None)
+        )
+    ).all()
+    return otp.hide(text, [tuple(row) for row in codes])
+
+
+def _open_question(db: Session, session_id: uuid.UUID) -> ServiceRequest | None:
+    """The request that waits for the customer: a question, a yes or a code."""
+    return db.scalar(
         select(ServiceRequest)
-        .where(ServiceRequest.session_id == session_id, ServiceRequest.waiting_for == "human")
+        .where(
+            ServiceRequest.session_id == session_id,
+            ServiceRequest.waiting_for.is_not(None),
+            ServiceRequest.waiting_for != "human",
+        )
         .execution_options(populate_existing=True)
     )
-    return next((request for request in waiting if extra.current(request)), None)
+
+
+def _with_extra_question(db: Session, session_id: uuid.UUID) -> ServiceRequest | None:
+    """The request in the queue for which Nirnay still asks the customer something."""
+    return next((r for r in with_a_person(db, session_id) if extra.current(r)), None)
 
 
 def _extra_answer(
@@ -239,8 +336,7 @@ def _extra_answer(
     question = extra.current(request)
     steering = trust.find_steering(text) if own_words else None
     if steering:  # a warning for the reviewer, and no more questions
-        request.trust_tier, request.trust_reason = 3, steering
-        request.tier = 3
+        _warn(request, steering)
     say(db, session, "assistant", extra.answer(request, text, own_words, stop=bool(steering)))
     came_in = {"question": question, "answer": text}
     # next_step "none": the request waits as before, and its waiting time must not start again.
@@ -640,7 +736,7 @@ def _to_human(
     session: DemoSession,
     request: ServiceRequest,
     reason: str,
-    message: str = "A person from our team will look at your request.",
+    message: str | None = "A person from our team will look at your request.",
     came_in: dict | None = None,
     decision: Decision | None = None,
     actor: str = "system",
@@ -653,7 +749,8 @@ def _to_human(
         request.tier = max(request.tier or 0, 2)
     if "limit_increase" in (request.intent, *request.fields["found"]):
         request.risk = _risk(db, session)
-    say(db, session, "assistant", message)
+    if message:
+        say(db, session, "assistant", message)
     audit(db, request, actor, "human", reason, came_in or {}, "escalated")
     if account and (questions := extra.questions_for(request, account, now().date())):
         if older := _with_extra_question(db, session.id):

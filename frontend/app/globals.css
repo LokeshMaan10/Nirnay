@@ -333,6 +333,39 @@ legend {
   color: #fff;
 }
 
+.messages .person {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+/* While a person is in the chat: new messages don't move what is below the list. */
+.messages.steady {
+  height: 45vh;
+}
+
+.here {
+  background: var(--brand-soft);
+  color: var(--ink);
+}
+
+p.here {
+  margin: var(--small) 0;
+  padding: 10px 14px;
+  border-radius: var(--round-small);
+}
+
+/* What the customer will read. The private note has no colour. */
+.write {
+  padding: 14px;
+  border: 1px solid var(--brand);
+  border-radius: var(--round-small);
+  background: var(--brand-soft);
+}
+
+.write .buttons {
+  margin-bottom: 0;
+}
+
 .messages .empty {
   padding: 0;
   border: 0;

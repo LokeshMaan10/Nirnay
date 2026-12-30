@@ -34,6 +34,8 @@ export type ChatSession = {
   // Newer: a backend that was deployed earlier does not send these.
   progress?: Step[];
   ending?: { title: string; text: string } | null;
+  /** A person has taken over the chat, and Nirnay is silent. */
+  person_here?: boolean;
   /** A question for the person who decides. The request is in the queue already. */
   extra?: { question: string; number: number; of: number; buttons: Button[] } | null;
 };
@@ -49,6 +51,7 @@ export type QueueItem = {
   band: string | null;
   created_at: string;
   waiting_since?: string;
+  person_here?: boolean;
   customer?: string;
 };
 
@@ -92,6 +95,7 @@ export type ReviewDetail = {
   checks?: Check[];
   to_check?: string[];
   says?: Said[];
+  person_here?: boolean;
   /** What the reviewer can fill in: one of the options, or a limit between two numbers. */
   missing?: {
     name: string;
@@ -208,6 +212,14 @@ export const getRequest = (token: string, id: number) =>
 /** Sets something that is missing. This decides nothing. */
 export const fillIn = (token: string, id: number, name: string, value: string) =>
   request<ReviewDetail>(`/review/requests/${id}/details`, { name, value }, token);
+
+/** Takes over the chat of this request, or gives it back to Nirnay. */
+export const changeChat = (token: string, id: number, action: "take_over" | "give_back") =>
+  request<ReviewDetail>(`/review/requests/${id}/chat`, { action }, token);
+
+/** The customer reads this. client_id: the same message again is saved only once. */
+export const writeToCustomer = (token: string, id: number, client_id: string, text: string) =>
+  request<ReviewDetail>(`/review/requests/${id}/messages`, { client_id, text }, token);
 
 /** What the reviewer decides. The note stays private, the reason to decline is for the customer. */
 export type Verdict = { action: string; note: string; decline_reason?: string };

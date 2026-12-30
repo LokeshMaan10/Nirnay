@@ -36,6 +36,8 @@ def session_view(db: Session, session_id: uuid.UUID) -> SessionResponse:
     session = db.get(DemoSession, session_id)
     if session is None:
         raise service.NotFound
+    service.give_back_if_late(db, session)
+    here = service.person_is_here(session)
     card = db.scalar(select(Card).where(Card.session_id == session_id))
     account = service.read_account(db, card)
     messages = db.scalars(
@@ -61,10 +63,11 @@ def session_view(db: Session, session_id: uuid.UUID) -> SessionResponse:
             ],
         ),
         messages=[MessageView(id=m.id, role=m.role, text=m.text) for m in messages],
-        prompt=_prompt(requests, account),
+        prompt=None if here else _prompt(requests, account),
         waiting_for_person=[title(r) for r in requests if r.waiting_for == "human"],
         progress=progress.steps(newest),
         ending=progress.ending(db, session.conversation_id, newest),
+        person_here=here,
         extra=_extra(requests),
     )
 

@@ -17,11 +17,10 @@ import {
   startSession,
 } from "@/lib/api";
 import { defaults, NewCustomer } from "./new-customer";
-import { CardBox, Messages, Progress, SlowNotice } from "./parts";
+import { CardBox, Messages, Progress, SlowNotice, useNews } from "./parts";
 
 const MAX_LENGTH = 2000;
-const CHECK_EVERY_MS = 15_000;
-const CHECKS = 40; // 10 minutes
+const HIDDEN_CHECKS = 40; // in a hidden tab: 10 minutes
 const OWN = "own"; // the list entry "New customer"
 const MINUTE_MS = 60_000;
 
@@ -92,21 +91,17 @@ export default function Chat() {
     };
   }, [none]);
 
-  // While a person has to decide, look for news every 15 seconds, for at most 10 minutes.
+  // While a person has to decide, look for news. More often while they are in the chat.
   const sessionId = session?.session_id;
   const isWaiting = (session?.waiting_for_person.length ?? 0) > 0;
-  useEffect(() => {
-    if (!sessionId || !isWaiting) return;
-    let checks = 0;
-    const timer = setInterval(() => {
-      checks += 1;
-      if (checks >= CHECKS) clearInterval(timer);
-      getSession(sessionId)
-        .then((news) => setSession((now) => newer(now, news)))
-        .catch(() => {}); // the next check may work
-    }, CHECK_EVERY_MS);
-    return () => clearInterval(timer);
-  }, [sessionId, isWaiting]);
+  const personHere = session?.person_here === true;
+  const look = () => {
+    if (!sessionId) return;
+    getSession(sessionId)
+      .then((news) => setSession((now) => newer(now, news)))
+      .catch(() => {}); // the next check may work
+  };
+  useNews(sessionId && (isWaiting || personHere) ? look : null, personHere, HIDDEN_CHECKS);
 
   async function start() {
     if (customerId === null) return;
@@ -133,7 +128,8 @@ export default function Chat() {
     setBusy(true);
     setError(null);
     try {
-      setSession(await act(session.session_id, id, what));
+      const news = await act(session.session_id, id, what);
+      setSession((now) => newer(now, news)); // a check may have been faster
       if ("text" in what) setText("");
     } catch (e) {
       setError((e as Error).message);
@@ -241,7 +237,7 @@ export default function Chat() {
       </div>
       <section className="box" aria-label="Chat">
         {session.progress && session.progress.length > 0 && <Progress steps={session.progress} />}
-        <Messages messages={session.messages} />
+        <Messages messages={session.messages} steady={personHere} />
 
         {session.messages.length === 0 && (
           <p className="buttons">
@@ -267,7 +263,13 @@ export default function Chat() {
               {session.ending.text}
           </p>
         )}
-        {session.waiting_for_person.length > 0 && (
+        {personHere && (
+          <p className="here" role="status">
+            You are writing with a person from our team. They decide about:{" "}
+            {session.waiting_for_person.join(", ")}.
+          </p>
+        )}
+        {!personHere && session.waiting_for_person.length > 0 && (
           <p className="waiting" role="status">
             Waiting for a person: {session.waiting_for_person.join(", ")}. The answer will appear
             here.

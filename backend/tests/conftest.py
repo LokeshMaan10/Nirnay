@@ -229,6 +229,15 @@ class Reviewer:
         url = f"/review/requests/{request_id}"
         return self.client.post(url, json=body, headers=self.headers)
 
+    def chat(self, request_id, action="take_over"):
+        url = f"/review/requests/{request_id}/chat"
+        return self.client.post(url, json={"action": action}, headers=self.headers)
+
+    def write(self, request_id, text, client_id=None):
+        body = {"text": text, "client_id": client_id or str(uuid.uuid4())}
+        url = f"/review/requests/{request_id}/messages"
+        return self.client.post(url, json=body, headers=self.headers)
+
 
 @pytest.fixture
 def reviewer(client, on):

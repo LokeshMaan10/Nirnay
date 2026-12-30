@@ -27,6 +27,12 @@ MessageText = Annotated[
     StringConstraints(strip_whitespace=True, min_length=1, max_length=2000),
     AfterValidator(_no_nul),
 ]
+# What a person writes in the chat. Shorter, else the same checks.
+PersonText = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=1000),
+    AfterValidator(_no_nul),
+]
 CustomerId = Annotated[int, Field(ge=1, le=2_147_483_647)]  # what the database column can hold
 
 
@@ -165,6 +171,7 @@ class SessionResponse(BaseModel):
     waiting_for_person: list[str]
     progress: list[StepView]  # of the newest request
     ending: EndingView | None
+    person_here: bool  # a person answers, and Nirnay is silent
     extra: ExtraView | None  # not part of prompt, because the request itself waits for a person
 
 
@@ -188,6 +195,7 @@ class QueueItem(BaseModel):
     band: str | None
     created_at: datetime
     waiting_since: datetime
+    person_here: bool  # somebody has taken over this chat
 
 
 class Stats(BaseModel):
@@ -285,6 +293,15 @@ class FillIn(BaseModel):
     value: ShortText
 
 
+class ChatChange(BaseModel):
+    action: Literal["take_over", "give_back"]
+
+
+class PersonMessage(BaseModel):
+    text: PersonText
+    client_id: uuid.UUID
+
+
 class ReviewDetail(BaseModel):
     id: int
     title: str
@@ -294,6 +311,7 @@ class ReviewDetail(BaseModel):
     address_changed_on: date | None
     replaced_on: list[date]
     messages: list[MessageView]
+    person_here: bool
     action: str | None  # what "approve" would do
     obstacle: str | None  # why that is not possible any more
     buttons: list[str]  # approve and decline, or close, or nothing when it is finished
