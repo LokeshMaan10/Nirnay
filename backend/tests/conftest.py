@@ -19,6 +19,7 @@ from app.main import app
 from app.ml import intent as intent_model
 from app.models import AuditLog, Card, Customer, Fee, ServiceRequest
 from app.profiles import PROFILES
+from tests.groq import groq  # noqa: F401  a fixture for all tests
 
 
 @pytest.fixture(autouse=True)

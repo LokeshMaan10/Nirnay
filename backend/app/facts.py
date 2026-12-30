@@ -19,6 +19,7 @@ from app.view import title
 
 CARDS_USED, PAYMENTS = "Share of card limits in use", "Payments"
 NOT_KNOWN = "not known"
+READ = " (read by the language model)"
 HISTORY_LENGTH = 10
 FILLED_IN = {
     "intent": "the kind of request",
@@ -106,10 +107,32 @@ def summary(
         lines = [*_about_limit(fields, account), *_about_money(profile), _bills(profile)]
     else:
         lines = []
+    used = {MARKED[name] for name in fields.get("llm", {}).get("used", [])}
+    lines = [(label, value + READ if label in used else value) for label, value in lines]
+    if read := _only_read(request):
+        lines.insert(0, ("Kind of request", " and ".join(NAMES[name] for name in read) + READ))
     if by_person := fields.get("by_person"):
         lines.append(("Filled in by a person", ", ".join(FILLED_IN[name] for name in by_person)))
     shares = _shares(profile)
     return [FactView(label=label, value=value, share=shares.get(label)) for label, value in lines]
+
+
+MARKED = {
+    "fee_id": "Fee",
+    "card_reason": "Reason for a new card",
+    "requested_limit": "Limit wanted",
+}
+
+
+def _only_read(request: ServiceRequest) -> list[str]:
+    """Requests that only the language model saw, and that nobody has confirmed since."""
+    fields = request.fields
+    if "llm" not in fields or (request.reason != "two_requests" and progress.understood(request)):
+        return []
+    guess = fields.get("guess", {})
+    confirmed = guess.get("request") if guess.get("answer") == "yes" else None
+    found = fields["found"]
+    return [name for name in fields["llm"]["requests"] if name in found and name != confirmed]
 
 
 def _shares(profile: Profile | None) -> dict[str, float | None]:
@@ -307,12 +330,14 @@ def to_check(request: ServiceRequest, account: Account, today: date, clear: bool
     clear: it is clear what approving would do."""
     fields, states = request.fields, {check.state for check in checks(request, account, today)}
     lines = []
+    is_read = bool(_only_read(request) or fields.get("llm", {}).get("used"))
+    read_it = "Read the conversation. A claim in a message is not a proof."
     if request.reason == "two_requests":
-        return [
+        return [read_it] * is_read + [
             "This can only be closed. The customer is then asked to send one request at a time."
         ]
-    if request.trust_tier >= 2:
-        lines.append("Read the conversation. A claim in a message is not a proof.")
+    if request.trust_tier >= 2 or is_read:
+        lines.append(read_it)
     if not clear:
         lines.append(
             "Read what the customer wrote. Fill in what is missing, or close the request."

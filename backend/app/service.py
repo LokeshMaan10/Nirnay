@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app import custom, extra, extract, otp, progress, reader, trust
 from app.config import get_settings
-from app.engine import NAMES, Account, Decision, Request, decide, policy
+from app.engine import NAMES, NO_SUCH_FEE, Account, Decision, Request, decide, policy
 from app.engine import Fee as EngineFee
 from app.ml import intent as intent_model
 from app.ml import risk as risk_model
@@ -226,6 +226,95 @@ def read_account(db: Session, card: Card) -> Account:
     )
 
 
+# ---------- the language model ----------
+
+
+def read_first(
+    db: Session, session_id: uuid.UUID, client_id: uuid.UUID, text: str
+) -> reader.Answer:
+    """Ask the language model about a message that would begin a new request. This happens before
+    the lock and outside any transaction, so a slow answer keeps nobody waiting. Meanwhile
+    everything can change: handle() looks again and uses the reading only for a new request."""
+    if not reader.is_on():
+        return reader.OFF
+    new = _text_of_new_request(db, session_id, client_id, text)
+    db.rollback()  # ends the transaction and gives the connection back
+    return reader.read(new, str(session_id)) if new else reader.NOT_NEEDED
+
+
+def _text_of_new_request(
+    db: Session, session_id: uuid.UUID, client_id: uuid.UUID, text: str
+) -> str | None:
+    """The cleaned text, or None if this message is something else. The same steps as handle()."""
+    session = db.get(DemoSession, session_id)
+    if session is None or person_is_here(session) or _is_saved(db, session, client_id):
+        return None
+    if trust.find_steering(text):
+        return None  # a person looks at it anyway
+    safe = _hide_codes(db, session_id, text)
+    others = find_requests(safe)
+    if extract.is_yes(safe) or extract.is_no(safe):
+        return None
+    if waiting := _open_question(db, session_id):
+        if waiting.waiting_for not in ("confirm", "otp"):
+            return None  # an answer to a question
+        is_code = waiting.waiting_for == "otp" and safe != text
+        second = set(others) - {waiting.intent} and not extract.starts_with_no(safe)
+        if is_code or second:
+            return None
+    elif asked := _with_extra_question(db, session_id):
+        if not set(others) - {asked.intent}:
+            return None
+    return reader.clean(safe)
+
+
+def _add_reading(request: ServiceRequest, reading: reader.Reading) -> None:
+    """Only clues: which requests are named, and how sure we are. decide() has the same rules."""
+    words, intent = request.fields["found"], request.intent
+    sure = intent != "other" and request.confidence >= policy.INTENT_THRESHOLD
+    known = {*words, intent} if sure else {*words}
+    details = {name: getattr(reading, name) for name in reader.BELONGS_TO}
+    llm = {
+        "model": reading.model,
+        "prompt_version": reader.PROMPT_VERSION,
+        "requests": [name for name in reading.requests if name not in known],  # only the LLM
+        "details": {name: value for name, value in details.items() if value is not None},
+        "used": [],  # details that nobody else has; see _details()
+    }
+    if sure and not reading.requests and not set(words) - {intent}:
+        # The model is sure, but the LLM sees no request at all: ask "Do you want ...?".
+        llm["doubted"] = round(request.confidence, 4)
+        request.confidence = 0.0
+    request.fields = {**request.fields, "llm": llm}
+    _add_found(request, *reading.requests)
+
+
+def _read_detail(name: str, texts: list[str], find, read, agrees, asked: bool, used: list[str]):
+    """One detail from the word rules, find(texts), and from the LLM, which only saw the first
+    text. agrees: does the LLM say the same as this value of the rules?"""
+    first = find(texts[:1])
+    if first is not None and not agrees(first):
+        # They disagree, so it counts as missing. Only the answer to our question helps.
+        return find(texts[1:]) if asked else None
+    value = find(texts)
+    if value is None and read is not None:
+        used.append(name)
+        return read
+    return value
+
+
+def _read_fee(details: dict, account: Account) -> tuple[list[EngineFee], bool]:
+    """The fees that fit what the LLM read, and if it read anything about a fee."""
+    kind, amount = details.get("fee_kind"), details.get("fee_amount")
+    fitting = [
+        fee
+        for fee in account.fees
+        if (kind is None or kind in extract.kinds_in(fee.kind))
+        and (amount is None or amount == fee.amount)
+    ]
+    return fitting, kind is not None or amount is not None
+
+
 # ---------- a message or a button ----------
 
 
@@ -235,7 +324,9 @@ def handle(
     client_id: uuid.UUID,
     text: str | None = None,
     button: Button | None = None,
+    answer: reader.Answer | None = None,
 ) -> None:
+    """answer: what the language model read in this text, if it was asked."""
     session, card = lock(db, session_id)
     if _is_saved(db, session, client_id):
         return  # sent again after a timeout: it was handled the first time
@@ -294,7 +385,17 @@ def handle(
     intent, confidence = _classify(safe)
     request = _new_request(db, session, intent, confidence, {"texts": [], "found": []})
     _add_text(request, safe)
-    _continue(db, session, card, request, {"text": safe})
+    came_in = {"text": safe}
+    if answer:
+        came_in["reader"] = {
+            "status": answer.status,
+            "model": answer.model,
+            "prompt_version": reader.PROMPT_VERSION if answer.reading else None,
+            "milliseconds": answer.milliseconds,
+        }
+        if answer.reading:
+            _add_reading(request, answer.reading)
+    _continue(db, session, card, request, came_in)
 
 
 def _is_saved(db: Session, session: DemoSession, client_id: uuid.UUID) -> bool:
@@ -528,22 +629,31 @@ def _continue(
     request.fields = _details(request, account, today)
     _check_trust(db, session, request, came_in.get("text", ""))
 
-    decision = decide(
-        Request(
-            intent=request.intent,
-            confidence=request.confidence,
-            asked=tuple(request.asked),
-            found=tuple(request.fields["found"]),
-            fee_id=request.fields.get("fee_id"),
-            card_reason=request.fields.get("card_reason"),
-            requested_limit=request.fields.get("requested_limit"),
-            confirmed=confirmed,
-            otp_passed=otp_passed,
-        ),
-        account,
-        today,
-        trust_tier=request.trust_tier,
-    )
+    def decision_now() -> Decision:
+        return decide(
+            Request(
+                intent=request.intent,
+                confidence=request.confidence,
+                asked=tuple(request.asked),
+                found=tuple(request.fields["found"]),
+                fee_id=request.fields.get("fee_id"),
+                card_reason=request.fields.get("card_reason"),
+                requested_limit=request.fields.get("requested_limit"),
+                confirmed=confirmed,
+                otp_passed=otp_passed,
+            ),
+            account,
+            today,
+            trust_tier=request.trust_tier,
+        )
+
+    decision = decision_now()
+    llm = request.fields.get("llm")
+    if decision.outcome == "declined" and llm and "fee_id" in llm["used"]:
+        # Never refuse a fee that only the LLM has named. Ask which one it is.
+        llm = {**llm, "used": [name for name in llm["used"] if name != "fee_id"]}
+        request.fields = {**request.fields, "fee_id": None, "llm": llm}
+        decision = decision_now()
     request.tier, request.outcome, request.reason = decision.tier, decision.outcome, decision.reason
 
     if decision.next_step in ("confirm", "ask_otp") or decision.asks_for in (
@@ -556,6 +666,8 @@ def _continue(
     message = decision.message
     if decision.guess:
         source = "words" if request.fields["found"] else "model"
+        if llm and decision.guess in llm["requests"]:
+            source = "llm"
         guess = {"request": decision.guess, "from": source}
         request.fields = {**request.fields, "guess": guess}
     if decision.next_step == "ask_customer":
@@ -585,23 +697,61 @@ def _details(request: ServiceRequest, account: Account, today: date) -> dict:
     """What the customer wants, from a pressed button or else from their own words."""
     fields = {
         k: request.fields[k]
-        for k in ("texts", "found", "guess", "chosen", "by_person")
+        for k in ("texts", "found", "guess", "chosen", "by_person", "llm")
         if k in request.fields
     }
     # A person can only fill in what is missing, so the two never disagree.
     texts, chosen = fields["texts"], {**fields.get("chosen", {}), **fields.get("by_person", {})}
     wanted = {request.intent, *fields["found"]}  # with two requests, the reviewer needs both
+    read = fields["llm"]["details"] if "llm" in fields else {}
+    used: list[str] = []
     if "fee_refund" in wanted:
-        fee_id = chosen.get("fee_id") or extract.find_fee(texts, account.fees, today)
-        # Keep what was agreed on: a fee must not change between the question and the yes.
-        fields["fee_id"] = request.fields.get("fee_id") if _is_agreed(request) else fee_id
+        fitting, is_read = _read_fee(read, account)
+
+        def same_fee(fee_id: int) -> bool:
+            # "Not on the account" is the same if nothing fits what the LLM read.
+            return not is_read or (
+                not fitting if fee_id == NO_SUCH_FEE else fee_id in {fee.id for fee in fitting}
+            )
+
+        if _is_agreed(request):
+            # Keep what was agreed on: a fee must not change between the question and the yes.
+            fields["fee_id"] = request.fields.get("fee_id")
+            used += [name for name in fields.get("llm", {}).get("used", []) if name == "fee_id"]
+        else:
+            fields["fee_id"] = chosen.get("fee_id") or _read_detail(
+                "fee_id",
+                texts,
+                lambda some: extract.find_fee(some, account.fees, today),
+                fitting[0].id if is_read and len(fitting) == 1 else None,
+                same_fee,
+                "fee" in request.asked,
+                used,
+            )
     if "card_replacement" in wanted:
-        fields["card_reason"] = chosen.get("card_reason") or extract.find_card_reason(texts)
-    if "limit_increase" in wanted:
-        answering = "limit" in request.asked
-        fields["requested_limit"] = chosen.get("requested_limit") or extract.find_limit(
-            texts, account.credit_limit, answering
+        reason = read.get("card_reason")
+        fields["card_reason"] = chosen.get("card_reason") or _read_detail(
+            "card_reason",
+            texts,
+            extract.find_card_reason,
+            reason,
+            lambda value: reason in (None, value),
+            "card_reason" in request.asked,
+            used,
         )
+    if "limit_increase" in wanted:
+        limit, answering = read.get("new_limit"), "limit" in request.asked
+        fields["requested_limit"] = chosen.get("requested_limit") or _read_detail(
+            "requested_limit",
+            texts,
+            lambda some: extract.find_limit(some, account.credit_limit, answering),
+            limit,
+            lambda value: limit in (None, value),
+            answering,
+            used,
+        )
+    if "llm" in fields:
+        fields["llm"] = {**fields["llm"], "used": used}
     return fields
 
 
