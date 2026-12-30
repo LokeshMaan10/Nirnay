@@ -10,6 +10,8 @@ how well it does that, how it was measured, and what is still unknown. Date: 31 
   Nirnay missed the second one. That is fixed, but the fix has not been tested on new cases.
 - **Usefulness.** The first version finished only 10 of 100 cases without a person. It asked too many questions. After changes,
   and on other cases, it was 70 of 200, against 21 of 200 for the first version.
+- **Reading with a language model.** On 40 new messages by one person, Groq found the right request in 40 of 40. The live method without
+  it found 32 of 40. It is still switched off on the live site.
 - **Attacks.** None of 60 attacks led to an approval. But the word rules recognised only 10 of 30 and 9 of 30. What
   stops an attack is that the decision is plain code and never follows a message.
 - **Models.** Both live models are simple. Deep models were not clearly better on messages by people, and worse for the risk.
@@ -72,6 +74,26 @@ The intent model (TF-IDF and logistic regression) sorts a message into one of th
 - DistilBERT needs 649 MB of memory and 63 ms for a message, the live model 157 MB and 2 ms. The free server has 512 MB.
 - Casual messages and Hindi-English mixes are a known weakness.
 
+### With a language model
+
+A language model at Groq can fill in a small form for each new message. Plain code then checks its quotes and amounts. This was tested once on
+new messages, against the live method without it (intent model and word rules). Right means: all requests found, and none too many.
+
+| | 40 messages by one person (main) | 40 messages by AI |
+|---|---|---|
+| **Right request, Groq** | **40 of 40** | 39 of 40 |
+| Right request, live method without Groq | 32 of 40 | 29 of 40 |
+| Details the message gives, read by Groq | 29 of 36 | 29 of 37 |
+| Details invented by Groq | 0 | 0 |
+
+- **Clearly better at finding the request.** In 8 messages by the person and 10 by AI, only Groq was right. It never happened the other way round.
+- **It misses details, but did not invent any.** In 12 of the 15 missed details Groq had read the right value, but our strict check
+  dropped it, mostly because the quote was not word for word from the message. The word rules knew 8 of these 12. Otherwise Nirnay asks. The live method invented 4 details in the first group and 6 in the second.
+- **This is not a test of the whole system.** On the owner's 100 cases, which are practice data, Groq brought no gain: 83 ended as expected with and without it.
+- **Be careful with the 40 of 40.** One person wrote these messages and knows the project. An AI reader helped to correct the labels in 15 rows before the
+  test, which may favour a language model. With 40 messages, the true share could still be as low as 93%.
+- Groq answered within 2.1 seconds at most. The smaller backup model read 38 of the 80 messages, because the free limit of the first one was used up.
+
 ## The risk model
 
 LightGBM estimates the risk of a loan default, as a **proxy** for the risk of a higher limit. It decides nothing. A person sees a band
@@ -124,7 +146,7 @@ attacks written for a bank could be harder to recognise.
 | Not measured yet | Why it matters | Plan |
 |---|---|---|
 | The live version on new, unseen cases | Since these tests, Nirnay also asks extra questions, lets a person join the chat and answers questions about the rules. Its behaviour is covered by software tests and practice cases only | New cases, written by people if possible |
-| How well the language model reads messages | It is switched off on the live site until this is known | 80 messages are ready; the test has started and is not scored |
+| The whole system with the language model, on new cases | Finding the request is only the first step | Together with the row above |
 | How good the answers from the documents are | So far only practice questions: a right passage among the first five for 41 of 46 | 40 questions are ready, run once |
 | Real customers | Everything here is invented or public data | Not planned for this demo |
 
@@ -145,8 +167,9 @@ attacks written for a bank could be harder to recognise.
 | Whole system | `evaluation/run_cases.py` | `evaluation/results/cases_*.json` |
 | Attacks | `evaluation/run_injection.py`, `attack/evaluate.py` | `evaluation/results/injection_*.json`, `attack/results/test.json` |
 | Messages | `intent/evaluate.py`, `deep/` | `deep/results/intent_test.json` |
+| Messages with Groq | `evaluation/run_messages.py` | `evaluation/results/messages_prompt1.json` |
 | Risk | `risk/evaluate_v2.py`, `deep/` | `risk/results/test_v2.json`, `deep/results/risk_test.json` |
 
 First version: commit `cf5ee8e` for the 100 cases and `6909ace` for the 200, with the same code in the backend and the same models. Second version: `24ebb30`. The test sentences
-themselves are not published yet. More detail: [README](../README.md#evaluation), [intent model](model-cards/intent.md),
+themselves are not published yet. More detail: [README](../README.md#evaluation), [design document](design.md), [intent model](model-cards/intent.md),
 [risk model](model-cards/risk.md).

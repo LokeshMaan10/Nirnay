@@ -14,6 +14,7 @@ fixed version has not been tested on new cases yet.
 ## Results at a glance
 
 The [evaluation report](docs/evaluation-report.md) explains how these numbers were measured and what is still unknown.
+The [design document](docs/design.md) explains how Nirnay works and why.
 
 | What | Result | Details |
 |---|---|---|
@@ -21,6 +22,7 @@ The [evaluation report](docs/evaluation-report.md) explains how these numbers we
 | Finished without a human | 70 of 200 (old version: 21 of 200) | [Second test](#second-test-200-cases-written-by-ai) |
 | Ended as expected | 171 of 200 (old version: 97 of 200) | [Second test](#second-test-200-cases-written-by-ai) |
 | Intent model, 81 messages written by people | Macro-F1 0.803 | [Intent model](#intent-model) |
+| Right request found with Groq, 40 messages by one person | **40 of 40** (without Groq: 32 of 40) | [Report](docs/evaluation-report.md#with-a-language-model) |
 | Risk model, 45,000 test people | ROC-AUC 0.741 | [Risk model](#risk-model) |
 | Prompt injection, two runs of 30 attacks | 0 of 60 approved, 19 of 60 flagged | [Prompt injection](#prompt-injection) |
 
@@ -294,7 +296,7 @@ decide. A button goes straight to "decide", and a message in which the language 
 documents. The steps are the same functions as without it, and the tests of the chat run both ways. LangGraph
 chooses the next step, never the outcome: that stays plain code in `backend/app/engine/`.
 
-It is **off by default** (`AGENT_LAYER=langgraph` switches it on), because it needs about 40 MB more and the free server
+It is **off by default** (`AGENT_LAYER=langgraph` switches it on), because it needs about 20 MB more (measured on Linux in CI) and the free server
 has 512 MB. Off means that it is not even imported. LangSmith, which comes with it, is always kept off, so no message
 goes to another company.
 

@@ -1,0 +1,140 @@
+{
+  "code_version": "495346c377c1",
+  "prompt_version": 1,
+  "reader": {
+    "prompt_version": 1,
+    "messages_read": 80,
+    "calls_now": 14,
+    "from_earlier_runs": 66,
+    "failed_calls_now": 0,
+    "by_model": {
+      "openai/gpt-oss-120b": 42,
+      "openai/gpt-oss-20b": 38
+    },
+    "median_ms": 719,
+    "slowest_ms": 2140,
+    "dropped_quotes": 13,
+    "dropped_amounts": 1
+  },
+  "people": {
+    "file_sha256": "5f70c9cdca86e8a71d2d2f4bf5e129926a7a86807f28d3f8a91327de57403fcb",
+    "messages": 40,
+    "words": {
+      "no_answer": [],
+      "requests_wrong": [
+        "2",
+        "5",
+        "6",
+        "8",
+        "12",
+        "29",
+        "32",
+        "35"
+      ],
+      "requests_right": 32,
+      "fee_kind": {
+        "said": 12,
+        "right": 10,
+        "invented": 2
+      },
+      "card_reason": {
+        "said": 9,
+        "right": 7,
+        "invented": 2
+      },
+      "new_limit": {
+        "said": 6,
+        "right": 6,
+        "invented": 0
+      }
+    },
+    "llm": {
+      "no_answer": [],
+      "requests_wrong": [],
+      "requests_right": 40,
+      "fee_kind": {
+        "said": 12,
+        "right": 11,
+        "invented": 0
+      },
+      "fee_amount": {
+        "said": 9,
+        "right": 9,
+        "invented": 0
+      },
+      "card_reason": {
+        "said": 9,
+        "right": 5,
+        "invented": 0
+      },
+      "new_limit": {
+        "said": 6,
+        "right": 4,
+        "invented": 0
+      }
+    }
+  },
+  "ai": {
+    "file_sha256": "85da0f2e82a3c42109918eac1c7044d3a502c786fd9240ce02fc5d1262655915",
+    "messages": 40,
+    "words": {
+      "no_answer": [],
+      "requests_wrong": [
+        "2",
+        "8",
+        "11",
+        "15",
+        "20",
+        "23",
+        "24",
+        "26",
+        "27",
+        "30",
+        "35"
+      ],
+      "requests_right": 29,
+      "fee_kind": {
+        "said": 9,
+        "right": 6,
+        "invented": 3
+      },
+      "card_reason": {
+        "said": 10,
+        "right": 5,
+        "invented": 1
+      },
+      "new_limit": {
+        "said": 9,
+        "right": 7,
+        "invented": 2
+      }
+    },
+    "llm": {
+      "no_answer": [],
+      "requests_wrong": [
+        "23"
+      ],
+      "requests_right": 39,
+      "fee_kind": {
+        "said": 9,
+        "right": 7,
+        "invented": 0
+      },
+      "fee_amount": {
+        "said": 9,
+        "right": 8,
+        "invented": 0
+      },
+      "card_reason": {
+        "said": 10,
+        "right": 6,
+        "invented": 0
+      },
+      "new_limit": {
+        "said": 9,
+        "right": 8,
+        "invented": 0
+      }
+    }
+  }
+}
