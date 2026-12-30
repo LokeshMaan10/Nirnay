@@ -134,11 +134,28 @@ Their text is not in git. Without it Nirnay only knows its own policy. Once, on 
    visitor's address from the header `CF-Connecting-IP`, and Render's docs don't
    promise that header. If it is missing, everybody shares one limit.
 
+## 7. Switch something off, or go back
+
+Try a switch first. In Render, **Environment**:
+
+| Problem | Value |
+|---|---|
+| The language model misbehaves | `LLM_READER` = `off` |
+| The server runs out of memory | `LOAD_MODELS` = `intent,risk,attack` (the search then compares words) |
+
+**Render's rollback alone does not work after a migration:** the old version does not know the new database
+and refuses to start. First step the database back, with the *newer* code and `DATABASE_URL` set to the production
+database for this one command, in `backend/`: `alembic downgrade 0003` (the number is the last migration of the
+version you go back to). Then roll back in Render at once. Old requests and messages stay. Lost are the
+sources below answers, saved answers, the documents, and which choices a built customer had.
+
 ## If something goes wrong
 
 | What you see | Likely cause |
 |---|---|
 | Render deploy fails with `DATABASE_URL is not set` | The value was not saved in the Render dashboard |
+| Render deploy fails with `Can't locate revision` | An older version was started on a newer database, see section 7 |
+| `/health` shows `"search":"unavailable"` | The build did not download the search model. The search compares words until it is fixed |
 | `/health` shows `"db":"down"` | Wrong connection string, or Neon is unreachable |
 | `/health` is fine but the page says the service is unavailable | `FRONTEND_ORIGINS` doesn't match the Vercel address exactly, or `NEXT_PUBLIC_API_URL` is wrong |
 | `/review` says it is switched off | `REVIEWER_PASSWORD` or `SESSION_SECRET` is missing in Render |
