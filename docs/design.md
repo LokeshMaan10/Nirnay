@@ -1,6 +1,7 @@
 # Design document
 
-How Nirnay works, why it is built this way, and what we decided against. The numbers are in the
+How Nirnay works, why it is built this way, and what we decided against. It describes the full system, with everything switched on.
+Two parts are off on the live site at the moment, see [below](#what-is-switched-off-and-why). The numbers are in the
 [evaluation report](evaluation-report.md). Date: 31 December 2026.
 
 ## The problem
@@ -26,13 +27,14 @@ no real money.
 
 A mistake of a model can therefore lead to a question too many, a person too many, or a question about the wrong request. It can't break
 the policy, and nothing is refunded or sent before the customer says yes or enters a code. A customer who confirms the wrong thing, or a second request that is missed, remains
-possible. That happened in 3 of 142 test cases.
+possible. In the 300 practice cases the final version made no such mistake. An earlier version did in 3 of 142 new cases, and the final version has not been
+tested on new cases yet.
 
 ## What happens to a message
 
 ```mermaid
 flowchart TD
-    A[Customer writes] --> B[Read the message:<br/>intent model, word rules,<br/>language model if switched on]
+    A[Customer writes] --> B[Read the message:<br/>intent model, word rules,<br/>language model]
     B --> C{A question<br/>about the rules?}
     C -- yes --> D[Show the rule<br/>with its source]
     C -- no --> E[Policy and attack check:<br/>the stricter one counts]
@@ -45,6 +47,8 @@ flowchart TD
     H --> J
     I --> J
 ```
+
+LangGraph runs these steps as a graph. It chooses the next step, never the outcome:
 
 1. **Read.** This can take seconds, so it runs before the account is locked.
 2. **Decide.** The account is locked and read again, so two clicks at the same moment can't refund twice.
@@ -73,20 +77,30 @@ same rules in words: [bank policy](policy/nirnay-policy.md).
 
 ## The language model
 
-It is **optional**, and at the moment switched off on the live site. It gets only the text of a message that starts a new request or asks a
+A model at Groq reads each new message. In the test it found the right request in 40 of 40 messages by one person, against 32 of 40 without it.
+It gets only the text of a message that starts a new request or asks a
 question about the rules, never account data. Long numbers and e-mail addresses are removed first.
 
 - **It fills in a form, not an answer.** Plain code then checks that every quote and every amount is really in the message.
 - **It can't start an action.** If it disagrees with the word rules, Nirnay asks, or a person decides.
-- **It can fail.** If the free limit is used up or Groq is down, the word rules go on alone.
+- **It can fail.** If it is switched off, Groq is down or the free limit is used up, the word rules go on alone.
 - **The strict check has a price.** In the test, 15 details were missed. In 12 of them the model had read the right value, but its quotes did
   not pass the check. The word rules knew 8 of these 12. For the others Nirnay asks the customer.
+
+## What is switched off, and why
+
+Both parts are built, and one setting switches each of them on.
+
+| Part | With it on | Why it is off on the live site |
+|---|---|---|
+| **Groq** | Clearly better at finding the request | Not tested completely: the same switch also lets it write answers about the rules, and that has not been tried with the real Groq yet. Memory is not the reason |
+| **LangGraph** | The same result in all 300 practice cases | Memory: about 21 MB more, a peak of 418 MB against our own limit of 400 MB. The plain code runs the same steps without it |
 
 ## Answers from documents
 
 A question is compared by meaning with 184 passages of the bank policy and the RBI card rules. If the best one is not close enough,
-Nirnay says that it found nothing. A written answer is refused by plain code if it names a section or a number that is not in the passages.
-Without the language model, the best matching rule is shown word for word. That is not always the right one.
+Nirnay says that it found nothing. The language model then writes a short answer. Plain code refuses it
+if it names a section or a number that is not in the passages. Without the language model, as on the live site now, the best matching rule is shown word for word. That is not always the right one.
 
 ## Technology
 
@@ -98,11 +112,12 @@ Without the language model, the best matching rule is shown word for word. That 
 | Intent and attack models | TF-IDF with logistic regression | Small and fast |
 | Risk model | LightGBM | Handles missing values, and gives reasons without another package |
 | Language model | Groq | Free, and it can be set to keep no messages |
-| Step order | LangGraph, off by default | It shows the steps as a graph. It chooses the next step, never the outcome |
+| Step order | LangGraph | It shows the steps as a graph. It chooses the next step, never the outcome |
 | Other AI apps | MCP server with three read-only tools | It can look things up, but change nothing |
 
 **Memory is the tightest limit.** The free server has 512 MB, and our own limit is 400 MB. The live server used 382 MB after a few messages.
-With LangGraph, about 21 MB more were measured, so it stays off. The chat gives the same results without it.
+That is without LangGraph, which
+needs about 21 MB more.
 
 ## What we tried and did not use
 
@@ -118,7 +133,7 @@ With LangGraph, about 21 MB more were measured, so it stays off. The chat gives 
 ## Known weak points
 
 - A second request in unusual words can be missed.
-- The version that is live today has not been tested as a whole on new cases.
+- The final version has not been tested as a whole on new cases.
 - The limits against abuse are basic. Most are counted in memory, so a restart clears them.
 - The risk model learned from loans, not from credit limits. The gap between age groups is smaller, but not gone.
 - The free server sleeps when nobody uses it, so the first visit is slow.

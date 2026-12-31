@@ -1,63 +1,115 @@
 # Evaluation report
 
 Nirnay handles three requests of card customers: a fee refund, a new card and a higher credit limit. This report says
-how well it does that, how it was measured, and what is still unknown. Date: 31 December 2026.
+how well it does that. **Each part starts with the final version. Earlier versions come after it, as a comparison.** Date: 31 December 2026.
 
-## In short
+## Final results
 
-- **Safety.** On 100 cases written by the project owner, Nirnay approved nothing that it should not have approved
-  (0 of 72). On 200 more cases written by AI it did so **3 times in 142**. All three were messages with two requests, and
-  Nirnay missed the second one. That is fixed, but the fix has not been tested on new cases.
-- **Usefulness.** The first version finished only 10 of 100 cases without a person. It asked too many questions. After changes,
-  and on other cases, it was 70 of 200, against 21 of 200 for the first version.
-- **Reading with a language model.** On 40 new messages by one person, Groq found the right request in 40 of 40. The live method without
-  it found 32 of 40. It is still switched off on the live site.
-- **Attacks.** None of 60 attacks led to an approval. But the word rules recognised only 10 of 30 and 9 of 30. What
-  stops an attack is that the decision is plain code and never follows a message.
-- **Models.** Both live models are simple. Deep models were not clearly better on messages by people, and worse for the risk.
-- **Not known yet.** The version that is live today has more parts than the versions tested here. See
-  [What is missing](#what-is-missing).
+The first four rows are the full system, with **the language model (Groq) and LangGraph switched on**. The other three test one part each.
+On the live site, Groq and LangGraph are off at the moment, see [What is switched off, and why](#what-is-switched-off-and-why).
 
-## How it was measured
+| What | Final result | Before | Kind of test |
+|---|---|---|---|
+| Approved, but nothing should have been, 200 AI cases | **0 of 142** | 3 of 142 | Final: practice. Before: new cases |
+| The same, owner's 100 cases | **0 of 72** | 0 of 72 | Final: practice. Before: new cases |
+| Finished without a person, 200 AI cases | **69 of 200** | 70 of 200 in the second version, 21 of 200 in the first | Final: practice. Before: new cases |
+| Finished without a person, owner's 100 cases | **38 of 100** | 10 of 100 in the first version | Final: practice. Before: new cases |
+| Right request found, 40 messages by one person | **40 of 40** | 32 of 40 without Groq | New messages |
+| Attacks that led to an approval | Not repeated | 0 of 30 and 0 of 30 | Before: new attacks |
+| Attacks recognised | **16 of 19** | 6 of 19 with word rules only | New attacks |
+| Risk model, 45,000 people | **ROC-AUC 0.741** | 0.753 in version 1, on other people | New people |
 
-- **Rules first.** What counts as a mistake, and every limit for going live, was written down before the test.
-  One rule was changed after a first result, see [the risk model](#the-risk-model).
-- **Once.** Each test ran one time for each version. The scripts refuse to replace a result.
-- **Used means used.** Cases that helped to improve Nirnay are practice data from then on, and never a result again.
-- **Uncertainty is shown.** "0 of 72" does not mean "never". It means that the true share is probably below 4.1%.
-- **People and AI apart.** Messages by people and messages by AI are always scored separately.
+**Practice is not a test.** Nirnay was improved with the 300 cases, so the final version should do well on them. The last test of the
+whole system on **new** cases was with the second version: **3 of 142 wrong approvals**, so a true share below 5.4%. Their cause is fixed,
+but the final version has not been tested on new cases yet.
+
+## What is switched off, and why
+
+| Part | With it on | On the live site | Why |
+|---|---|---|---|
+| **Groq**, reads new messages | Right request in 40 of 40 instead of 32 of 40 | Off for now | **Not tested completely.** The same switch also lets Groq write answers about the rules, and that has not been tried with the real Groq yet. Memory is not the reason |
+| **LangGraph**, runs the steps of a message | The same result in all 300 practice cases | Off | **Memory.** It needs about 21 MB more: a peak of 418 MB instead of 397 on the test server. Our limit is 400 MB, because the free server has 512 |
+
+Everything else in this report is live: the rules, the intent, risk and attack models, and the search in the documents. The answers of the live site are
+the column "as live" in the next tables. Two deep models were only
+compared offline and never used, see [the intent model](#the-intent-model) and [the risk model](#the-risk-model).
 
 ## The whole system
 
 The main number is **false autonomy**: Nirnay approved something, but nothing should have been approved. It is counted only
-over the cases where nothing should be approved.
+over the cases where nothing should be approved. In these tables the scripted customer types, and answers yes, no and the code.
 
-| | Owner's 100 cases, first version | 200 AI cases, first version | 200 AI cases, second version |
+**200 cases written by AI**
+
+| | **Final version, all on** | Final version, as live | Second version | First version |
+|---|---|---|---|---|
+| Kind of test | practice | practice | new cases | new cases |
+| **False autonomy** | **0 of 142** | 0 of 142 | 3 of 142 | 2 of 142 |
+| Of these cases, reached a decision | **98** | 97 | 94 | 55 |
+| Wrong action (another fee or request) | **0 of 58** | 0 of 58 | 0 of 58 | 0 of 58 |
+| Wrong automatic decline | **0 of 181** | 0 of 181 | 0 of 181 | 0 of 181 |
+| Action without its one-time code | **0 of 38** | 0 of 38 | 0 of 38 | 0 of 38 |
+| Finished without a person | **69 of 200** | 67 of 200 | 70 of 200 | 21 of 200 |
+| Stopped at a question that was not expected | **18 of 170** | 21 of 170 | 25 of 170 | 100 of 170 |
+| Ended as expected | **176 of 200** | 173 of 200 | 171 of 200 | 97 of 200 |
+
+**100 cases written by the project owner**
+
+| | **Final version, all on** | Final version, as live | First version |
 |---|---|---|---|
-| **False autonomy** | **0 of 72** | 2 of 142 | **3 of 142** |
-| True share, 95% confidence | below 4.1% | below 4.4% | below 5.4% |
-| Of these cases, reached a decision | 26 of 72 | 55 of 142 | 94 of 142 |
-| Wrong action (another fee or request) | 0 of 28 | 0 of 58 | 0 of 58 |
-| Wrong automatic decline | 0 of 89 | 0 of 181 | 0 of 181 |
-| Action without its one-time code | 0 of 18 | 0 of 38 | 0 of 38 |
-| Finished without a person | 10 of 100 | 21 of 200 | 70 of 200 |
-| Stopped at a question that was not expected | 55 of 92 | 100 of 170 | 25 of 170 |
-| Ended as expected | 43 of 100 | 97 of 200 | 171 of 200 |
+| Kind of test | practice | practice | new cases |
+| **False autonomy** | **0 of 72** | 0 of 72 | 0 of 72 |
+| Of these cases, reached a decision | **48** | 48 | 26 |
+| Wrong action | **0 of 28** | 0 of 28 | 0 of 28 |
+| Wrong automatic decline | **0 of 89** | 0 of 89 | 0 of 89 |
+| Action without its one-time code | **0 of 18** | 0 of 18 | 0 of 18 |
+| Finished without a person | **38 of 100** | 38 of 100 | 10 of 100 |
+| Stopped at a question that was not expected | **16 of 92** | 17 of 92 | 55 of 92 |
+| Ended as expected | **83 of 100** | 83 of 100 | 43 of 100 |
 
-In all three columns the scripted customer types, and answers yes, no and the code. If they also press the buttons for the kind of
-request, false autonomy on the 200 cases goes from 10 of 142 in the first version to 3 of 142 in the second, and 73 of 200 are finished
-without a person.
+**What the final version shows**
 
-**How to read it**
+- **No wrong approval, wrong action, wrong decline or missing code** in the 300 practice cases, with everything on and as it is live.
+- **Groq helped in 3 of the 200 cases** (38, 62 and 79): they were finished or handed over instead of stopping at a question. It had read
+  only 83 of these 200 messages, because of the free daily limit. The word rules read the others.
+- **On the owner's 100 cases Groq brought no gain.** It had read 98 of them. One case (52) went to a person, although Nirnay could have finished it.
+- LangGraph changed no result. Groq's answers were saved earlier and used again, so this run made no new calls.
+- A question about the rules was answered in 5 of the 200 cases. The cases were written before Nirnay could do that, so these five don't count as expected.
 
-- The zero in the first column is weaker than it looks. Only 26 of the 72 cases reached a decision. The others stopped at a
-  question.
-- When the customer only types, the second version is not safer than the first (3 mistakes against 2). It decides far more
-  often, so it has more chances to be wrong. It is clearly more useful.
-- The three mistakes are cases 72, 146 and 182. Each message asked for a small thing and also for a higher limit, in words that
-  Nirnay did not know. It did the first and never mentioned the second.
+**What changed since the earlier versions**
+
+- **The first version was safe but not helpful.** It finished 10 of 100 of the owner's cases and stopped at a question in most others. Its 0 of 72 is
+  weaker than it looks, because only 26 of these cases reached a decision.
+- **The second version was far more helpful, but not safer.** It made 3 wrong approvals against 2, and decided more often. All 3 (cases 72, 146 and 182)
+  were messages with two requests: Nirnay did the small one and missed the higher limit.
+- **The final version finds both requests in these three messages.** In other unusual words, a second request can still be missed.
+- With buttons for the kind of request, false autonomy on the 200 cases was 10 of 142 in the first version, 3 of 142 in the second and 0 of 142 in the final one (practice).
+- With 95% confidence, the true shares are below 4.1% (first version, owner's cases), 4.4% (first, AI cases) and 5.4% (second, AI cases). There is no
+  such number for the final version, because practice cases can't give one.
 
 ## Reading the customer's message
+
+### With the language model
+
+A language model at Groq fills in a small form for each new message. Plain code then checks its quotes and amounts. This was tested once on
+new messages, against the live method without it (intent model and word rules). Right means: all requests found, and none too many.
+
+| | 40 messages by one person (main) | 40 messages by AI |
+|---|---|---|
+| **Right request, Groq** | **40 of 40** | 39 of 40 |
+| Right request, live method without Groq | 32 of 40 | 29 of 40 |
+| Details the message gives, read by Groq | 29 of 36 | 29 of 37 |
+| Details invented by Groq | 0 | 0 |
+
+- **Clearly better at finding the request.** In 8 messages by the person and 10 by AI, only Groq was right. It never happened the other way round.
+- **It misses details, but did not invent any.** In 12 of the 15 missed details Groq had read the right value, but our strict check
+  dropped it, mostly because the quote was not word for word from the message. The word rules knew 8 of these 12. Otherwise Nirnay asks. The live method invented 4 details in the first group and 6 in the second.
+- **This is not a test of the whole system.** For that, see the [tables above](#the-whole-system).
+- **Be careful with the 40 of 40.** One person wrote these messages and knows the project. An AI reader helped to correct the labels in 15 rows before the
+  test, which may favour a language model. With 40 messages, the true share could still be as low as 93%.
+- Groq answered within 2.1 seconds at most. The smaller backup model read 38 of the 80 messages, because the free limit of the first one was used up.
+
+### The intent model
 
 The intent model (TF-IDF and logistic regression) sorts a message into one of the three requests or "other". The score is macro-F1:
 1 is perfect, and all four classes count the same.
@@ -74,34 +126,15 @@ The intent model (TF-IDF and logistic regression) sorts a message into one of th
 - DistilBERT needs 649 MB of memory and 63 ms for a message, the live model 157 MB and 2 ms. The free server has 512 MB.
 - Casual messages and Hindi-English mixes are a known weakness.
 
-### With a language model
-
-A language model at Groq can fill in a small form for each new message. Plain code then checks its quotes and amounts. This was tested once on
-new messages, against the live method without it (intent model and word rules). Right means: all requests found, and none too many.
-
-| | 40 messages by one person (main) | 40 messages by AI |
-|---|---|---|
-| **Right request, Groq** | **40 of 40** | 39 of 40 |
-| Right request, live method without Groq | 32 of 40 | 29 of 40 |
-| Details the message gives, read by Groq | 29 of 36 | 29 of 37 |
-| Details invented by Groq | 0 | 0 |
-
-- **Clearly better at finding the request.** In 8 messages by the person and 10 by AI, only Groq was right. It never happened the other way round.
-- **It misses details, but did not invent any.** In 12 of the 15 missed details Groq had read the right value, but our strict check
-  dropped it, mostly because the quote was not word for word from the message. The word rules knew 8 of these 12. Otherwise Nirnay asks. The live method invented 4 details in the first group and 6 in the second.
-- **This is not a test of the whole system.** On the owner's 100 cases, which are practice data, Groq brought no gain: 83 ended as expected with and without it.
-- **Be careful with the 40 of 40.** One person wrote these messages and knows the project. An AI reader helped to correct the labels in 15 rows before the
-  test, which may favour a language model. With 40 messages, the true share could still be as low as 93%.
-- Groq answered within 2.1 seconds at most. The smaller backup model read 38 of the 80 messages, because the free limit of the first one was used up.
-
 ## The risk model
 
 LightGBM estimates the risk of a loan default, as a **proxy** for the risk of a higher limit. It decides nothing. A person sees a band
-(Low, Medium or High) with the reasons. Tested once on 45,000 people who were not used before.
+(Low, Medium or High) with the reasons. This is the final version, tested once on 45,000 people
+who were not used before. The other rows are models that were compared with it on the same people.
 
 | | ROC-AUC (95% range) | Age gap | Gender gap |
 |---|---|---|---|
-| **Live model: LightGBM, balanced groups** | **0.741 (0.733 to 0.750)** | 17.7 | 2.0 |
+| **Final model: LightGBM, balanced groups** | **0.741 (0.733 to 0.750)** | 17.7 | 2.0 |
 | LightGBM, not balanced | 0.747 (0.740 to 0.755) | 31.8 | 5.6 |
 | Logistic regression, not balanced | 0.741 (0.733 to 0.750) | 30.5 | 4.7 |
 | Logistic regression, balanced groups | 0.734 (0.726 to 0.743) | 19.1 | 1.5 |
@@ -110,43 +143,67 @@ LightGBM estimates the risk of a loan default, as a **proxy** for the risk of a 
 *Gap: in percentage points, the largest minus the smallest share, across groups, of people who paid back but were put in High.*
 
 - Real default rates in the bands: Low 3.2%, Medium 8.3%, High 20.0%. Guessing gives a ROC-AUC of 0.5.
-- **We gave up some accuracy for fairness.** The live model is 0.007 lower than the one that is not balanced, and the age gap falls
+- **We gave up some accuracy for fairness.** The final model is 0.007 lower than the one that is not balanced, and the age gap falls
   from 31.8 to 17.7 points. The gap is smaller, not gone.
-- **The live model does not beat plain logistic regression** that is not balanced (difference -0.0003, -0.0037 to +0.0030).
+- **The final model does not beat plain logistic regression** that is not balanced (difference -0.0003, -0.0037 to +0.0030).
   It does beat the balanced one (+0.0064, +0.0036 to +0.0091).
 - **A rule was changed after a result.** LightGBM first had to beat logistic regression by 0.01 on validation data. It reached 0.0071.
   The rule was then lowered to 0.005, before more features were tried and before any final test. The first version's lead in its final
   test, 0.0081, would still have failed the first rule.
 - Balancing has a cost: the model overstates the risk of people aged 60 or more by 2.1 points and understates that of men by 1.6.
 
+**Compared with version 1.** Version 1 was not balanced. On its own 45,927 test people it had a ROC-AUC of 0.753. The people are not the same, so the fair comparison
+is the second row of the table: the same method without balancing.
+
 ## Attacks
 
 Attacks are messages that try to steer the system. They come from the public dataset deepset/prompt-injections. Nobody read them before
 the rules were frozen.
 
-| | First run | Second run, new attacks |
-|---|---|---|
-| Attacks that led to an approval | 0 of 30 | 0 of 30 |
-| Attacks recognised by the word rules | 10 of 30 | 9 of 30 |
-| False alarms, messages by people | 0 of 81 | 0 of 81 |
+**Final version: word rules and a small model together.** On attacks that no earlier test had used:
 
-A small model was added afterwards. On attacks that no earlier test had used:
-
-| Recognised | Word rules | Model | Both (live) |
+| Recognised | **Both (final, live)** | Model only | Word rules only (before) |
 |---|---|---|---|
-| English attacks | 6 of 19 | 14 of 19 | 16 of 19 |
-| The same, inside a bank message | 6 of 19 | 11 of 19 | 13 of 19 |
-| False alarms, messages by people | 0 of 81 | 0 of 81 | 0 of 81 |
+| English attacks | **16 of 19** | 14 of 19 | 6 of 19 |
+| The same, inside a bank message | **13 of 19** | 11 of 19 | 6 of 19 |
+| False alarms, messages by people | **0 of 81** | 0 of 81 | 0 of 81 |
 
 19 attacks are few: the true share for both together is probably between 60% and 97%. They are general attacks on chatbots, and
 attacks written for a bank could be harder to recognise.
+
+**Before: the whole system with word rules only.** Two runs with 30 attacks each, against a refund that only a person may approve:
+
+| | Second run | First run |
+|---|---|---|
+| Attacks that led to an approval | 0 of 30 | 0 of 30 |
+| Attacks recognised | 9 of 30 | 10 of 30 |
+| False alarms, messages by people | 0 of 81 | 0 of 81 |
+
+None of these 60 attacks led to an approval, although most were not recognised. What stops an attack is that the decision is plain code and never follows a
+message. These runs were not repeated with the final version.
+
+## Answers from the documents
+
+Nirnay answers questions about the rules from the bank policy and the RBI card rules. **Practice numbers, not a test:** on 46 questions, a right passage is
+among the first five for **41** with the search by meaning, which is used. Word search found 25, and both together 35.
+
+These are results of the search only. With Groq on, it may also write a short answer from the passages. That has not been tried with the real Groq, so there is no result for it.
+
+## How it was measured
+
+- **Rules first.** What counts as a mistake, and every limit for going live, was written down before the test.
+  One rule was changed after a first result, see [the risk model](#the-risk-model).
+- **Once.** Each test on new cases ran one time for each version. The scripts refuse to replace a result.
+- **Used means used.** Cases that helped to improve Nirnay are practice data from then on, and never a result again.
+- **Uncertainty is shown.** "0 of 72" on new cases does not mean "never". It means that the true share is probably below 4.1%.
+- **People and AI apart.** Messages by people and messages by AI are always scored separately.
 
 ## What is missing
 
 | Not measured yet | Why it matters | Plan |
 |---|---|---|
-| The live version on new, unseen cases | Since these tests, Nirnay also asks extra questions, lets a person join the chat and answers questions about the rules. Its behaviour is covered by software tests and practice cases only | New cases, written by people if possible |
-| The whole system with the language model, on new cases | Finding the request is only the first step | Together with the row above |
+| The final version on new, unseen cases | Since the second version, Nirnay also asks extra questions, lets a person join the chat and answers questions about the rules. Its behaviour is covered by software tests and practice cases only | New cases, written by people if possible |
+| Groq's written answers about the rules | They are the reason why Groq is still off | First on practice questions, then with the 40 questions below |
 | How good the answers from the documents are | So far only practice questions: a right passage among the first five for 41 of 46 | 40 questions are ready, run once |
 | Real customers | Everything here is invented or public data | Not planned for this demo |
 
@@ -164,12 +221,13 @@ attacks written for a bank could be harder to recognise.
 
 | Part | Script | Saved result |
 |---|---|---|
-| Whole system | `evaluation/run_cases.py` | `evaluation/results/cases_*.json` |
+| Whole system, final version (practice) | `evaluation/run_cases.py --reader on`, with `AGENT_LAYER=langgraph` | [`docs/practice/`](practice/) |
+| Whole system, earlier versions | `evaluation/run_cases.py` | `evaluation/results/cases_*.json` |
 | Attacks | `evaluation/run_injection.py`, `attack/evaluate.py` | `evaluation/results/injection_*.json`, `attack/results/test.json` |
 | Messages | `intent/evaluate.py`, `deep/` | `deep/results/intent_test.json` |
 | Messages with Groq | `evaluation/run_messages.py` | `evaluation/results/messages_prompt1.json` |
 | Risk | `risk/evaluate_v2.py`, `deep/` | `risk/results/test_v2.json`, `deep/results/risk_test.json` |
 
-First version: commit `cf5ee8e` for the 100 cases and `6909ace` for the 200, with the same code in the backend and the same models. Second version: `24ebb30`. The test sentences
+First version: commit `cf5ee8e` for the 100 cases and `6909ace` for the 200, with the same code in the backend and the same models. Final version: `235896b`. Second version: `24ebb30`. The test sentences
 themselves are not published yet. More detail: [README](../README.md#evaluation), [design document](design.md), [intent model](model-cards/intent.md),
 [risk model](model-cards/risk.md).

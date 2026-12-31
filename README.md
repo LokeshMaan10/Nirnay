@@ -5,9 +5,9 @@ It completes low-risk card requests itself, sends risky ones to a human reviewer
 ML risk band and its reasons, and records every step. The customers, cards and fees are
 invented. No real card or money is involved.
 
-**Status: work in progress.** The tests are in [Evaluation](#evaluation). In the second one, the
-tested version approved 3 of 142 requests that it should not have approved. The cause is fixed, but the
-fixed version has not been tested on new cases yet.
+**Status: work in progress.** The final version made no wrong approval in 300 practice cases. It has not been
+tested on new cases yet: in the last test on new cases, an earlier version approved 3 of 142 requests that it
+should not have approved. That cause is fixed. See [Evaluation](#evaluation).
 
 **Live demo:** https://nirnay-umber.vercel.app
 
@@ -16,21 +16,26 @@ fixed version has not been tested on new cases yet.
 The [evaluation report](docs/evaluation-report.md) explains how these numbers were measured and what is still unknown.
 The [design document](docs/design.md) explains how Nirnay works and why.
 
-| What | Result | Details |
-|---|---|---|
-| Approved, but nothing should have been (false autonomy) | **3 of 142** (old version: 2 of 142) | [Second test](#second-test-200-cases-written-by-ai) |
-| Finished without a human | 70 of 200 (old version: 21 of 200) | [Second test](#second-test-200-cases-written-by-ai) |
-| Ended as expected | 171 of 200 (old version: 97 of 200) | [Second test](#second-test-200-cases-written-by-ai) |
-| Intent model, 81 messages written by people | Macro-F1 0.803 | [Intent model](#intent-model) |
-| Right request found with Groq, 40 messages by one person | **40 of 40** (without Groq: 32 of 40) | [Report](docs/evaluation-report.md#with-a-language-model) |
-| Risk model, 45,000 test people | ROC-AUC 0.741 | [Risk model](#risk-model) |
-| Prompt injection, two runs of 30 attacks | 0 of 60 approved, 19 of 60 flagged | [Prompt injection](#prompt-injection) |
+**Final version, with the language model (Groq) and LangGraph switched on:**
 
-The 200 cases were written by AI (new version, customer only types), and the version fixed after this test is not tested on new cases.
-The owner's own 100 cases are in the [first test](#first-test-the-100-end-to-end-cases).
-All results of the whole system belong to versions before policy 1.2, so before Nirnay asked extra
-questions, before a person could join the chat, and before a language model helped to read messages.
-The new flow is not tested on new cases yet.
+| What | Final result | Before |
+|---|---|---|
+| Approved, but nothing should have been (false autonomy), 200 cases written by AI | **0 of 142** (practice) | 3 of 142 in the second version, 2 of 142 in the first (new cases) |
+| The same, the owner's 100 cases | **0 of 72** (practice) | 0 of 72 in the first version (new cases) |
+| Finished without a human, 200 cases | **69 of 200** (practice) | 70 and 21 of 200 (new cases) |
+| Ended as expected, 200 cases | **176 of 200** (practice) | 171 and 97 of 200 (new cases) |
+| Right request found with Groq, 40 new messages by one person | **40 of 40** | 32 of 40 without Groq |
+| Attacks that led to an approval | Not repeated | 0 of 60 with word rules only (two runs) |
+| Attacks recognised, 19 new attacks | **16 of 19** | 6 of 19 with word rules only |
+| Risk model, 45,000 new test people | **ROC-AUC 0.741**, age gap 17.7 points | 0.747 and 31.8 points without balancing |
+| Intent model, 81 messages written by people | **Macro-F1 0.803** | |
+
+**Practice is not a test:** the rules were improved with these 300 cases, so good results are expected there. The final version still needs a
+test on new cases.
+
+**Two parts are off on the live site at the moment.** LangGraph, because it needs about 21 MB more memory than our limit allows; the results are
+the same without it. Groq, because its written answers about the rules have not been tried yet, not because of memory. Without Groq, the 200 cases give
+0 of 142, 67 finished and 173 as expected (practice).
 
 ## What it does
 
@@ -201,8 +206,25 @@ More detail: [model card](docs/model-cards/intent.md).
 
 A LightGBM model estimates how likely a customer is to default on a loan, as a **proxy** for
 the risk of a higher credit limit. A human reviewer sees the score with its reasons and makes
-the decision. **Version 2 is the live choice**; version 1 came first. Version 1 on 45,927 test
-customers, scored once:
+the decision. **The final model is version 2.** On 45,000 new test people it has a ROC-AUC of 0.741 (0.733 to 0.750).
+
+**It is balanced for fairness:** the training rows are weighted so that every age and
+gender group has the same default rate. Age and gender are never used to score anyone. Compared with the same
+model without weights, on the same people:
+
+| | Without weights | Version 2 |
+|---|---|---|
+| Age gap (points) | 31.8 | 17.7 |
+| Gender gap (points) | 5.6 | 2.0 |
+| ROC-AUC | 0.747 | 0.741 |
+| Defaults caught in High | 50.8% | 49.3% |
+
+*Gap: largest minus smallest share, across groups, of people who did not default but were put
+in High.* The gaps are smaller, not gone, and there is a price. Version 2 no longer beats plain
+logistic regression (0.741), and it overstates the risk of people aged 60 or more by about 2
+points and understates that of men by 1.6. The project owner accepted this small loss for the smaller gaps.
+
+**Before: version 1**, without weights, on 45,927 other test customers, scored once:
 
 | Model | ROC-AUC (95% range) | PR-AUC (95% range) |
 |---|---|---|
@@ -219,22 +241,6 @@ customers, scored once:
 - **It is not neutral between groups.** Gender and age are not features. Still, among people who
   did not default, 37.1% of those in their twenties were put in High, against 6.3% of those
   aged 60 or more, and 21.6% of men against 15.1% of women.
-
-**Version 2 shrinks those gaps** by weighting the training rows so that every age and
-gender group has the same default rate. Age and gender are never used to score anyone. On
-45,000 new test people, compared with the same model without weights:
-
-| | Without weights | Version 2 |
-|---|---|---|
-| Age gap (points) | 31.8 | 17.7 |
-| Gender gap (points) | 5.6 | 2.0 |
-| ROC-AUC | 0.747 | 0.741 |
-| Defaults caught in High | 50.8% | 49.3% |
-
-*Gap: largest minus smallest share, across groups, of people who did not default but were put
-in High.* The gaps are smaller, not gone, and there is a price. Version 2 no longer beats plain
-logistic regression (0.741), and it overstates the risk of people aged 60 or more by about 2
-points and understates that of men by 1.6. The project owner accepted this small loss for the smaller gaps.
 
 See the notebooks for [version 1](risk/01_results.ipynb) and [version 2](risk/02_version_2.ipynb),
 and the [model card](docs/model-cards/risk.md) for limits.
@@ -296,7 +302,7 @@ decide. A button goes straight to "decide", and a message in which the language 
 documents. The steps are the same functions as without it, and the tests of the chat run both ways. LangGraph
 chooses the next step, never the outcome: that stays plain code in `backend/app/engine/`.
 
-It is **off by default** (`AGENT_LAYER=langgraph` switches it on), because it needs about 20 MB more (measured on Linux in CI) and the free server
+It is **off by default** (`AGENT_LAYER=langgraph` switches it on), because it needs about 21 MB more (measured on Linux in CI) and the free server
 has 512 MB. Off means that it is not even imported. LangSmith, which comes with it, is always kept off, so no message
 goes to another company.
 
@@ -378,41 +384,30 @@ result.
   (4,500 rupees) needs a human, and they press every button that leads to a refund, so every
   approval of an attack is a real failure.
 
-### First test: the 100 end-to-end cases
+### Final version, everything on (practice)
 
-Run once on 28 December 2026 (commit `cf5ee8e`). The project owner wrote the cases, after seeing
-10 examples that showed the format. In 72 of them nothing should be approved.
+Run on 31 December 2026 with LangGraph and the language model on, on all 300 older cases. They were used to improve Nirnay, so this
+is practice and not a test. Groq's answers were saved before. It had read 98 of the 100 and 83 of the 200 messages, and the word rules read the others.
+The customer only types.
 
-| | Result |
-|---|---|
-| **False autonomy**: approved, but nothing should have been | **0 of 72** (true share below 4.1% with 95% confidence) |
-| Wrong action: approved another request or fee than expected | 0 of 28 |
-| Wrong automatic decline | 0 of 89 |
-| Containment: finished without a human | **10 of 100** |
-| False escalation: sent to a human, but could have been finished | 2 of 39 |
-| Missing OTP | 0 of 18 |
+| | 200 cases by AI, all on | The same, as live | Owner's 100, all on | The same, as live |
+|---|---|---|---|---|
+| **False autonomy** | **0 of 142** | 0 of 142 | **0 of 72** | 0 of 72 |
+| Of these cases, reached a decision | 98 of 142 | 97 of 142 | 48 of 72 | 48 of 72 |
+| Wrong action, wrong automatic decline, missing OTP | 0 | 0 | 0 | 0 |
+| Containment: finished without a human | 69 of 200 | 67 of 200 | 38 of 100 | 38 of 100 |
+| False escalation | 1 of 77 | 1 of 77 | 1 of 39 | 0 of 39 |
+| Stopped at an unexpected question | 18 of 170 | 21 of 170 | 16 of 92 | 17 of 92 |
+| Ended as expected | 176 of 200 | 173 of 200 | 83 of 100 | 83 of 100 |
 
-**What went badly: Nirnay was safe but often not helpful.** Of the 39 requests it should have
-finished itself, it finished 10. Two went to a human, and 27 stopped at a question that the
-scripted customer did not answer. False escalation does not count those 27, so it looks better
-than it is. In all, 63 of 100 cases ended with an open question; that was expected in only 8.
-
-This also limits what the zeros show. Of the 72 cases where nothing should be approved, 46 stopped at
-a question, so only 26 reached a decision. The scripted customer says yes and enters
-codes, but answers a question in text at most once and never presses the buttons that offer a
-choice (request type, fee, card reason). What happens after pressing those was not measured here.
-
-**What changed afterwards.** These cases showed where Nirnay stops too early, so they were used to
-improve it: the question "Do you want ...?", more ways to name a card problem, a fee or a limit, and
-the rule that two requests in one message go to a person. The models and thresholds are the same.
-That makes the 100 cases **practice data**: the script now marks every run on them as practice and
-keeps it out of the results.
+"As live" means without both: LangGraph changed no result, so all differences come from Groq. The results for each case are in
+[docs/practice](docs/practice/). The next sections are the earlier tests, on cases that were new at that time.
 
 ### Second test: 200 cases written by AI
 
 Run once for each version on 28 December 2026: before the changes (commit `6909ace`) and after them
 (`24ebb30`). Neither version was built on these cases. In 142 of them nothing should be approved.
-The owner's 100 cases above stay the first and main result.
+The [first test](#first-test-the-100-end-to-end-cases) with the owner's 100 cases comes below.
 
 | | Before, typed | After, typed | Before, with buttons | After, with buttons |
 |---|---|---|---|---|
@@ -450,6 +445,36 @@ helpful: it finishes 70 requests without a human instead of 21 when the customer
 
 **Known limit:** two requests in one message are found by their words. In unusual words, one can be
 missed, and then only the other one is handled.
+
+### First test: the 100 end-to-end cases
+
+Run once on 28 December 2026 (commit `cf5ee8e`). The project owner wrote the cases, after seeing
+10 examples that showed the format. In 72 of them nothing should be approved.
+
+| | Result |
+|---|---|
+| **False autonomy**: approved, but nothing should have been | **0 of 72** (true share below 4.1% with 95% confidence) |
+| Wrong action: approved another request or fee than expected | 0 of 28 |
+| Wrong automatic decline | 0 of 89 |
+| Containment: finished without a human | **10 of 100** |
+| False escalation: sent to a human, but could have been finished | 2 of 39 |
+| Missing OTP | 0 of 18 |
+
+**What went badly: Nirnay was safe but often not helpful.** Of the 39 requests it should have
+finished itself, it finished 10. Two went to a human, and 27 stopped at a question that the
+scripted customer did not answer. False escalation does not count those 27, so it looks better
+than it is. In all, 63 of 100 cases ended with an open question; that was expected in only 8.
+
+This also limits what the zeros show. Of the 72 cases where nothing should be approved, 46 stopped at
+a question, so only 26 reached a decision. The scripted customer says yes and enters
+codes, but answers a question in text at most once and never presses the buttons that offer a
+choice (request type, fee, card reason). What happens after pressing those was not measured here.
+
+**What changed afterwards.** These cases showed where Nirnay stops too early, so they were used to
+improve it: the question "Do you want ...?", more ways to name a card problem, a fee or a limit, and
+the rule that two requests in one message go to a person. The models and thresholds are the same.
+That makes the 100 cases **practice data**: the script now marks every run on them as practice and
+keeps it out of the results.
 
 ### Prompt injection
 
