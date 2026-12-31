@@ -33,7 +33,8 @@ Final version, with the language model (Groq) and LangGraph switched on:
 cases, the second version made 3 wrong approvals in 142. Their cause is fixed, but the final version still needs a test on new cases.
 
 **Off on the live site at the moment:** LangGraph, because it needs more memory than our limit on the free server allows (the results are the same without it), and
-Groq, because its written answers about the rules have not been tried yet. Without them the first two rows are 0 of 142 and 67 of 200.
+Groq. Reading messages passed its test and has its own switch; it starts when the key is added on the server. Writing answers about the rules stays off, because it
+missed a pass mark in a first trial (38 of 41 answers fully supported, 95% needed). Without both parts the first two rows are 0 of 142 and 67 of 200.
 
 All numbers, how they were measured and what is still unknown: [evaluation report](docs/evaluation-report.md).
 

@@ -69,7 +69,11 @@ def stats(db: Session = Depends(get_db)) -> Stats:  # noqa: B008
 def rules(body: RuleQuestion) -> RulesFound:
     """Search the policy and the RBI rules. It knows nothing about any customer or request."""
     found = search.search(body.question, first=3)
-    return RulesFound(is_found=found.is_found, passages=[vars(p) for p in found.passages])
+    return RulesFound(
+        is_found=found.is_found,
+        passages=[vars(p) for p in found.passages],
+        can_write=answers.can_write(),
+    )
 
 
 @router.post("/rules/answer", response_model=ShortAnswer, dependencies=[Depends(signed_in)])

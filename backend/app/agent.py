@@ -3,7 +3,7 @@
 Each step is a function that existed before, in service.py. LangGraph can run them as a graph
 (AGENT_LAYER=langgraph); without it they are called one after the other. Both ways do the same,
 and the tests run with both. No step here chooses an outcome: that is plain code in app/engine.
-LangGraph needs about 40 MB of memory, so it is only imported when it is switched on.
+LangGraph needs about 21 MB of memory, so it is only imported when it is switched on.
 """
 
 import logging

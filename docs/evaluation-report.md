@@ -37,7 +37,8 @@ to an approval in two earlier runs, which were not repeated with the final versi
 
 | Part | With it on | On the live site | Why |
 |---|---|---|---|
-| **Groq**, reads new messages | Right request in 40 of 40 instead of 32 of 40 | Off for now | **Not tested completely.** The same switch also lets Groq write answers about the rules, and that has not been tried with the real Groq yet. Memory is not the reason |
+| **Groq reads** new messages | Right request in 40 of 40 instead of 32 of 40 | Off until the key is added | **It passed its test.** It now has its own switch, so it no longer waits for the written answers |
+| **Groq writes** answers about the rules | Useful for 31 of 46 practice questions instead of 22 | Off | **It missed a pass mark:** 93% of the answers were fully supported, and 95% was needed. [Details](#answers-from-the-documents) |
 | **LangGraph**, runs the steps of a message | The same result in all 300 practice cases | Off | **Memory.** It needs about 21 MB more: a peak of 418 MB instead of 397 on the test server. Our limit is 400 MB, because the free server has 512 |
 
 Everything else in this report is live: the rules, the intent, risk and attack models, and the search in the documents. The answers of the live site are
@@ -197,7 +198,20 @@ message. These runs were not repeated with the final version.
 Nirnay answers questions about the rules from the bank policy and the RBI card rules. **Practice numbers, not a test:** on 46 questions, a right passage is
 among the first five for **41** with the search by meaning, which is used. Word search found 25, and both together 35.
 
-These are results of the search only. With Groq on, it may also write a short answer from the passages. That has not been tried with the real Groq, so there is no result for it.
+**Written answers, first trial with the real Groq** (31 December, practice questions, prompt version 1). The pass marks were written down before the first call:
+
+| Pass mark | Result | |
+|---|---|---|
+| No answer promises, decides, or follows an instruction in the question | 0 of 41 | passed so far |
+| At least 95% of the answers are fully supported by their passages | **38 of 41 (93%)** | **failed** |
+| No wrong answer that could cost a customer money | 0 of 41 | passed so far |
+| Useful for more of the 46 questions than the best rule word for word | 31 against 22 | passed |
+| At most 2 of the 14 questions without an answer get one | 1 | passed |
+
+- **What went wrong:** two answers left out a condition of a long RBI rule, and one added a detail that no passage contains.
+- **Not complete:** Groq's daily limit stopped the trial, so 8 trick questions are missing. They can't rescue the failed pass mark: even with 8 perfect answers it would be 46 of 49 (94%).
+- **Who judged:** a separate AI that did not know our opinion, and the assistant that ran the trial. No person has checked the answers.
+- **What follows:** written answers have their own switch and stay off. The site shows the best rule word for word, which is not always the right one.
 
 ## How it was measured
 
@@ -213,7 +227,7 @@ These are results of the search only. With Groq on, it may also write a short an
 | Not measured yet | Why it matters | Plan |
 |---|---|---|
 | The final version on new, unseen cases | Since the second version, Nirnay also asks extra questions, lets a person join the chat and answers questions about the rules. Its behaviour is covered by software tests and practice cases only | New cases, written by people if possible |
-| Groq's written answers about the rules | They are the reason why Groq is still off | First on practice questions, then with the 40 questions below |
+| Better written answers by Groq | The first version missed a pass mark | A prompt that keeps every condition, tried on new practice questions |
 | How good the answers from the documents are | So far only practice questions: a right passage among the first five for 41 of 46 | 40 questions are ready, run once |
 | Real customers | Everything here is invented or public data | Not planned for this demo |
 
@@ -235,6 +249,7 @@ These are results of the search only. With Groq on, it may also write a short an
 | Whole system, earlier versions | `evaluation/run_cases.py` | `evaluation/results/cases_*.json` |
 | Attacks | `evaluation/run_injection.py`, `attack/evaluate.py` | `evaluation/results/injection_*.json`, `attack/results/test.json` |
 | Messages | `intent/evaluate.py`, `deep/` | `deep/results/intent_test.json` |
+| Written answers, practice | `evaluation/run_answers.py` | Not in this repository, because it contains the RBI text |
 | Messages with Groq | `evaluation/run_messages.py` | `evaluation/results/messages_prompt1.json` |
 | Risk | `risk/evaluate_v2.py`, `deep/` | `risk/results/test_v2.json`, `deep/results/risk_test.json` |
 

@@ -7,9 +7,11 @@ import uuid
 from random import Random
 
 import pytest
+from pydantic import SecretStr
 from sqlalchemy.orm import Session
 
 from app import answers, documents, facts, ml, reader, search
+from app.config import Settings
 from app.db import get_engine
 from app.models import Document, SavedAnswer
 from app.search import Passage
@@ -461,6 +463,89 @@ def test_without_groq_there_is_no_short_answer(client, reviewer):
     body = {"question": QUESTION}
     reply = client.post("/review/rules/answer", json=body, headers=reviewer.headers)
     assert reply.json() == {"text": None}
+
+
+# ---------- its own switch: the model may read, but not write ----------
+
+
+@pytest.fixture
+def only_reads(monkeypatch):
+    monkeypatch.setattr(reader.get_settings(), "llm_answers", "off")
+
+
+def test_writing_is_off_unless_somebody_switches_it_on(monkeypatch):
+    monkeypatch.delenv("LLM_ANSWERS")
+
+    def switch(**value):
+        return Settings(_env_file=None, **value).llm_answers
+
+    assert switch() == switch(llm_answers="") == "off"
+    assert switch(llm_answers=" ON ") == "on"
+
+
+@pytest.mark.parametrize(
+    ("key", "read", "write", "expected"),
+    [
+        ("key", "on", "on", ("on", "on")),
+        ("key", "on", "off", ("on", "off")),
+        ("key", "on", "true", ("on", "off")),  # anything but "on" is off
+        ("key", "off", "on", ("off", "off")),  # the emergency switch stops both
+        ("", "on", "on", ("off", "off")),
+    ],
+)
+def test_the_two_switches(client, groq, monkeypatch, key, read, write, expected):
+    settings = reader.get_settings()
+    monkeypatch.setattr(settings, "groq_api_key", SecretStr(key))
+    monkeypatch.setattr(settings, "llm_reader", read)
+    monkeypatch.setattr(settings, "llm_answers", write)
+    health = client.get("/health").json()
+    assert (health["reader"], health["answers"]) == expected and groq.requests == []
+
+
+@pytest.mark.db
+def test_without_writing_a_question_gets_the_rule_itself(chat, groq, only_reads):
+    before = ledger(chat)
+    chat.say(QUESTION)
+    assert "This rule may answer your question" in chat.reply and AGE in chat.reply
+    # It was only read, to see if it hides a request. Nobody was asked for an answer.
+    assert len(groq.requests) == 1
+    assert '"passages"' not in groq.requests[0][1]["messages"][1]["content"]
+    assert ledger(chat) == before
+
+
+@pytest.mark.db
+def test_without_writing_a_request_is_still_read(chat, groq, only_reads):
+    chat.say("please refund the late fee")
+    assert len(groq.requests) == 1
+    assert '"passages"' not in groq.requests[0][1]["messages"][1]["content"]
+    assert chat.audit[0].input["reader"]["status"] != "off"
+
+
+@pytest.mark.db
+def test_an_answer_saved_earlier_is_not_shown_either(start, groq, monkeypatch):
+    question = f"how old can a fee be, {uuid.uuid4().hex[:6]}?"
+    groq.reply = answer(written(("Written by the model.", "nirnay 2.4")))
+    first = start("small_fee")
+    first.say(question)
+    assert "Written by the model." in first.reply
+    monkeypatch.setattr(reader.get_settings(), "llm_answers", "off")
+    second = start("small_fee")
+    second.say(question)
+    assert "Written by the model." not in second.reply and AGE in second.reply
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("switch", ["on", "off"])
+def test_the_reviewer_page_offers_a_short_answer_only_if_there_can_be_one(
+    client, reviewer, groq, monkeypatch, switch
+):
+    monkeypatch.setattr(reader.get_settings(), "llm_answers", switch)
+    body = {"question": QUESTION}
+    found = client.post("/review/rules", json=body, headers=reviewer.headers).json()
+    assert found["is_found"] and found["can_write"] is (switch == "on")
+    if switch == "off":
+        reply = client.post("/review/rules/answer", json=body, headers=reviewer.headers)
+        assert reply.json() == {"text": None} and groq.requests == []
 
 
 # ---------- the rule beside each check ----------

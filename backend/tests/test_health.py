@@ -9,9 +9,9 @@ def test_health_is_200_with_expected_keys(client):
     body = response.json()
     assert body["status"] == "ok"
     assert body["db"] in ("ok", "down")
-    assert set(body) == {"status", "db", "models", "reader", "agent", "memory_mb"}
+    assert set(body) == {"status", "db", "models", "reader", "answers", "agent", "memory_mb"}
     assert body["models"] == dict.fromkeys(("intent", "risk", "attack", "search"), "ok")
-    assert body["reader"] == "off"  # no test has a key
+    assert body["reader"] == body["answers"] == "off"  # no test has a key
 
 
 @pytest.mark.db

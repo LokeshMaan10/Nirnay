@@ -37,5 +37,7 @@ services:
         sync: false
       - key: LLM_READER # "off" switches it off at once
         value: "on"
+      - key: LLM_ANSWERS # "on" lets it also write answers about the rules
+        value: "off"
       - key: LLM_A_DAY # calls for each model
         value: "80"

@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 # Before the app is loaded, and stronger than backend/.env: no test ever has a real key.
-os.environ.update(GROQ_API_KEY="", LLM_READER="on", LLM_A_DAY="80")
+os.environ.update(GROQ_API_KEY="", LLM_READER="on", LLM_ANSWERS="on", LLM_A_DAY="80")
 
 from app import limits, ml, reader, review
 from app.config import get_settings

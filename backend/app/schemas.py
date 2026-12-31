@@ -237,6 +237,7 @@ class RulesFound(BaseModel):
 
     is_found: bool
     passages: list[PassageView]
+    can_write: bool  # may the page offer a short answer by the language model?
 
 
 class ShortAnswer(BaseModel):
@@ -393,5 +394,6 @@ class HealthResponse(BaseModel):
     db: str
     models: dict[str, str]
     reader: str  # on or off
+    answers: str  # on or off: may the language model write answers about the rules?
     agent: str  # langgraph or off: who runs the steps of a message. Both do the same
     memory_mb: dict[str, int]  # now and peak; empty on a system that doesn't say it

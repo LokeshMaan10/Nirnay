@@ -218,11 +218,16 @@ def for_reviewer(db: Session, question: str) -> str | None:
     return _written(sentences, found.passages)[0] if sentences else None
 
 
+def can_write() -> bool:
+    """Reading messages and writing answers have their own switches. Writing needs both."""
+    return reader.is_on() and reader.get_settings().llm_answers == "on"
+
+
 def short_answer(
     db: Session, question: str, passages: tuple[search.Passage, ...], visitor: str
 ) -> tuple[list[Sentence] | None, str]:
     """None: there is no usable answer. An equal question is never sent twice."""
-    if not reader.is_on():
+    if not can_write():
         return None, "off"
     question = " ".join(reader.clean(question).split())
     key = _key(question, passages)

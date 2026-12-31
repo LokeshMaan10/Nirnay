@@ -478,7 +478,7 @@ function Counters({ stats, now }: { stats: Stats; now: number }) {
 function SearchRules({ token, onSignOut }: { token: string; onSignOut: () => void }) {
   const [text, setText] = useState("");
   const [asked, setAsked] = useState(""); // the question that the passages belong to
-  const [found, setFound] = useState<{ is_found: boolean; passages: Passage[] } | null>(null);
+  const [found, setFound] = useState<{ is_found: boolean; passages: Passage[]; can_write?: boolean } | null>(null);
   const [short, setShort] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -553,7 +553,7 @@ function SearchRules({ token, onSignOut }: { token: string; onSignOut: () => voi
       </div>
       {found && (
         <p className="buttons">
-          {found.is_found && short === null && (
+          {found.is_found && found.can_write && short === null && (
             <button
               type="button"
               className="quiet"

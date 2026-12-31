@@ -39,6 +39,7 @@ def throwaway_database(reader: bool = False) -> Iterator[None]:
         admin.execute(f"CREATE DATABASE {name}")
     os.environ["DATABASE_URL"] = urlunsplit(parts._replace(path=f"/{name}"))
     os.environ["LLM_READER"] = "on" if reader else "off"
+    os.environ["LLM_ANSWERS"] = "off"  # as on the live site
     try:
         for command in (["-m", "alembic", "upgrade", "head"], ["scripts/seed_demo_customers.py"]):
             subprocess.run([sys.executable, *command], cwd=BACKEND, check=True, capture_output=True)

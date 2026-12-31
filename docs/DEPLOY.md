@@ -92,6 +92,9 @@ Without a key, Nirnay reads messages with its word rules only, and everything wo
 4. `/health` then shows `"reader":"on"`. It does not call Groq, so it can't tell you if
    the key is right. For that, look for `Reader: ... used` in Render's log.
 
+5. `LLM_ANSWERS` stays `off`. It lets Groq also write answers about the rules, and those missed a pass mark.
+   `/health` shows `"answers":"off"`.
+
 **Emergency switch:** set `LLM_READER` to `off` and save. Render starts the service
 again, and no message is sent to Groq any more.
 
@@ -136,7 +139,7 @@ Their text is not in git. Without it Nirnay only knows its own policy. Once, on 
 
 ### LangGraph
 
-Off unless `AGENT_LAYER` is `langgraph` in Render. Look at `memory_mb` in `/health` first (Render shows memory only on paid plans): it needs about 40 MB more. `/health`
+Off unless `AGENT_LAYER` is `langgraph` in Render. Look at `memory_mb` in `/health` first (Render shows memory only on paid plans): it needs about 21 MB more. `/health`
 shows `"agent":"langgraph"` when it runs. The chat behaves the same with and without it.
 
 ## 7. Switch something off, or go back

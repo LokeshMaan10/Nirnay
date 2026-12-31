@@ -3,7 +3,7 @@ from pathlib import Path
 from fastapi import APIRouter
 from sqlalchemy import text
 
-from app import agent, reader
+from app import agent, answers, reader
 from app.db import get_engine
 from app.ml import model_status
 from app.schemas import HealthResponse
@@ -26,7 +26,7 @@ def memory_mb() -> dict[str, int]:
 @router.get("/health", response_model=HealthResponse)
 def health() -> HealthResponse:
     """200 whenever the app is up. `db` and `models` say what is working.
-    `reader` only says if it is switched on and has a key. Nothing is called."""
+    `reader` and `answers` only say if they are switched on and have a key. Nothing is called."""
     try:
         with get_engine().connect() as conn:
             conn.execute(text("SELECT 1"))
@@ -38,6 +38,7 @@ def health() -> HealthResponse:
         db=db,
         models=model_status(),
         reader="on" if reader.is_on() else "off",
+        answers="on" if answers.can_write() else "off",
         agent=agent.way(),
         memory_mb=memory_mb(),
     )

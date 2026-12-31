@@ -117,7 +117,8 @@ is not in this repository: `rag/build.py` makes it from the page above, and
 a request, so nothing gets lost. An answer creates no request and changes nothing. A language model may write up
 to three sentences from the passages; plain code refuses them if a section or a number is invented, or if they sound
 like a decision or advice. Then, and without the language model, the best matching rule itself is shown, which is not
-always the right one. If nothing is found, Nirnay says so and offers the three requests and a person.
+always the right one. Writing has its own switch, `LLM_ANSWERS`, and is off: in a first trial it missed a pass mark
+([evaluation report](evaluation-report.md#answers-from-the-documents)). If nothing is found, Nirnay says so and offers the three requests and a person.
 
 **On the reviewer page** every check opens its policy section, from a fixed table. A search field shows three
 passages word for word. Nirnay gives no recommendation there.

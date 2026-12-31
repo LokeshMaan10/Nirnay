@@ -224,7 +224,11 @@ export const getRequest = (token: string, id: number) =>
 
 /** The three best passages. Only the typed question is sent. */
 export const searchRules = (token: string, question: string) =>
-  request<{ is_found: boolean; passages: Passage[] }>("/review/rules", { question }, token);
+  request<{ is_found: boolean; passages: Passage[]; can_write?: boolean }>(
+    "/review/rules",
+    { question },
+    token,
+  );
 
 /** A short text by a language model. text null: there is no usable answer. */
 export const shortAnswer = (token: string, question: string) =>

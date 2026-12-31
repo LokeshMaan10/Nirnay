@@ -89,18 +89,19 @@ question about the rules, never account data. Long numbers and e-mail addresses 
 
 ## What is switched off, and why
 
-Both parts are built, and one setting switches each of them on.
+All three parts are built, and each has its own switch.
 
 | Part | With it on | Why it is off on the live site |
 |---|---|---|
-| **Groq** | Clearly better at finding the request | Not tested completely: the same switch also lets it write answers about the rules, and that has not been tried with the real Groq yet. Memory is not the reason |
+| **Groq reads messages** | Clearly better at finding the request | It passed its test, and it starts when the key is added on the server |
+| **Groq writes answers about the rules** | More useful answers than the rule word for word | It missed a pass mark in a first trial: 38 of 41 answers were fully supported, and 95% was needed |
 | **LangGraph** | The same result in all 300 practice cases | Memory: about 21 MB more, a peak of 418 MB against our own limit of 400 MB. The plain code runs the same steps without it |
 
 ## Answers from documents
 
 A question is compared by meaning with 184 passages of the bank policy and the RBI card rules. If the best one is not close enough,
-Nirnay says that it found nothing. The language model then writes a short answer. Plain code refuses it
-if it names a section or a number that is not in the passages. Without the language model, as on the live site now, the best matching rule is shown word for word. That is not always the right one.
+Nirnay says that it found nothing. If it is allowed to, the language model then writes a short answer. Plain code refuses it
+if it names a section or a number that is not in the passages. Without a written answer, as on the live site, the best matching rule is shown word for word. That is not always the right one.
 
 ## Technology
 
