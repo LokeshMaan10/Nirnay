@@ -42,6 +42,14 @@ def written(*sentences, answered=True):
     return json.dumps({"answered": answered, "sentences": lines})
 
 
+def new_question(text):
+    """A question that no other test has asked, so no saved answer fits. A few random words push it
+    below the limit of the search, and then the test would fail for no reason: draw again."""
+    while not search.search(question := text.format(uuid.uuid4().hex[:6])).is_found:
+        pass
+    return question
+
+
 def ledger(chat):
     refunds = [(fee.id, fee.refunded_on) for fee in chat.fees]
     return refunds, chat.card.replaced_on, chat.card.credit_limit, chat.card.status
@@ -206,7 +214,7 @@ def test_the_language_model_writes_the_answer(chat, groq):
 
 @pytest.mark.db
 def test_groq_gets_only_the_question_and_the_passages(chat, groq):
-    question = f"how old can a fee be, {uuid.uuid4().hex[:6]} a@b.com?"
+    question = new_question("how old can a fee be, {} a@b.com?")
     chat.say(question)
     _, body = groq.requests[-1]
     data = json.loads(body["messages"][1]["content"])
@@ -251,7 +259,7 @@ def test_an_equal_question_is_not_sent_again(start, understand, groq):
 )
 def test_if_anything_is_wrong_the_rule_itself_is_shown(chat, groq, reply):
     groq.reply = reply
-    chat.say(f"{QUESTION[:-1]} {uuid.uuid4().hex[:6]}?")
+    chat.say(new_question("how old can a fee be {}?"))
     assert "Nirnay policy 2.4" in chat.reply and AGE in chat.reply
     assert not chat.view["messages"][-1]["info"]["by_model"]
 
@@ -311,7 +319,7 @@ def test_the_reader_is_not_asked_for_a_question_after_not_found(chat, groq):
     chat.say("Who won the cricket match yesterday?")
     groq.reply = answer(written(answered=False))
     before = len(groq.requests)
-    chat.say(f"how old can a fee be in {uuid.uuid4().hex[:6]}?")
+    chat.say(new_question("how old can a fee be in {}?"))
     assert len(groq.requests) == before + 1  # only for the answer
     assert chat.requests[0].waiting_for == "human"
 
@@ -319,7 +327,7 @@ def test_the_reader_is_not_asked_for_a_question_after_not_found(chat, groq):
 @pytest.mark.db
 def test_the_language_model_says_that_the_rules_do_not_answer_it(chat, groq):
     groq.reply = answer(written(answered=False))
-    chat.say(f"how old can a fee be in {uuid.uuid4().hex[:6]}?")
+    chat.say(new_question("how old can a fee be in {}?"))
     assert nothing_found(chat)
 
 
@@ -434,7 +442,7 @@ def test_three_questions_at_the_same_moment(start, understand):
 
 @pytest.mark.db
 def test_a_short_answer_for_the_reviewer(client, reviewer, groq):
-    question = f"how old can a fee be, {uuid.uuid4().hex[:6]}?"
+    question = new_question("how old can a fee be, {}?")
 
     def ask(headers=reviewer.headers):
         return client.post("/review/rules/answer", json={"question": question}, headers=headers)
@@ -523,7 +531,7 @@ def test_without_writing_a_request_is_still_read(chat, groq, only_reads):
 
 @pytest.mark.db
 def test_an_answer_saved_earlier_is_not_shown_either(start, groq, monkeypatch):
-    question = f"how old can a fee be, {uuid.uuid4().hex[:6]}?"
+    question = new_question("how old can a fee be, {}?")
     groq.reply = answer(written(("Written by the model.", "nirnay 2.4")))
     first = start("small_fee")
     first.say(question)
