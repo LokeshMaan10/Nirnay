@@ -89,11 +89,10 @@ question about the rules, never account data. Long numbers and e-mail addresses 
 
 ## What is switched off, and why
 
-All three parts are built, and each has its own switch.
+Both parts are built, and each has its own switch. The language model does **read** messages on the live site.
 
 | Part | With it on | Why it is off on the live site |
 |---|---|---|
-| **Groq reads messages** | Clearly better at finding the request | It passed its test, and it starts when the key is added on the server |
 | **Groq writes answers about the rules** | More useful answers than the rule word for word | It missed a pass mark in a first trial: 38 of 41 answers were fully supported, and 95% was needed |
 | **LangGraph** | The same result in all 300 practice cases | Memory: about 21 MB more, a peak of 418 MB against our own limit of 400 MB. The plain code runs the same steps without it |
 

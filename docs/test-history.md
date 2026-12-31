@@ -24,7 +24,7 @@ Run on 31 December 2026 with LangGraph and the language model on, on all 300 old
 is practice and not a test. Groq's answers were saved before. It had read 98 of the 100 and 83 of the 200 messages, and the word rules read the others.
 The customer only types.
 
-| | 200 cases by AI, all on | The same, as live | Owner's 100, all on | The same, as live |
+| | 200 cases by AI, all on | The same, without Groq | Owner's 100, all on | The same, without Groq |
 |---|---|---|---|---|
 | **False autonomy** | **0 of 142** | 0 of 142 | **0 of 72** | 0 of 72 |
 | Of these cases, reached a decision | 98 of 142 | 97 of 142 | 48 of 72 | 48 of 72 |
@@ -34,7 +34,7 @@ The customer only types.
 | Stopped at an unexpected question | 18 of 170 | 21 of 170 | 16 of 92 | 17 of 92 |
 | Ended as expected | 176 of 200 | 173 of 200 | 83 of 100 | 83 of 100 |
 
-"As live" means without both: LangGraph changed no result, so all differences come from Groq. The results for each case are in
+"Without Groq" is also without LangGraph. LangGraph changed no result, so all differences come from Groq. The results for each case are in
 [docs/practice](practice/). The next sections are the earlier tests, on cases that were new at that time.
 
 ### Second test: 200 cases written by AI

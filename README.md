@@ -32,9 +32,8 @@ Final version, with the language model (Groq) and LangGraph switched on:
 ¹ **Practice is not a test.** The final version was improved with these cases; the earlier numbers come from when the cases were new. In the last test on new
 cases, the second version made 3 wrong approvals in 142. Their cause is fixed, but the final version still needs a test on new cases.
 
-**Off on the live site at the moment:** LangGraph, because it needs more memory than our limit on the free server allows (the results are the same without it), and
-Groq. Reading messages passed its test and has its own switch; it starts when the key is added on the server. Writing answers about the rules stays off, because it
-missed a pass mark in a first trial (38 of 41 answers fully supported, 95% needed). Without both parts the first two rows are 0 of 142 and 67 of 200.
+**On the live site, the language model reads messages.** Two parts are off: LangGraph, because it needs more memory than our limit on the free server allows (the
+results are the same without it), and answers *written* by the language model, because they missed a pass mark in a first trial (38 of 41 fully supported, 95% needed).
 
 All numbers, how they were measured and what is still unknown: [evaluation report](docs/evaluation-report.md).
 

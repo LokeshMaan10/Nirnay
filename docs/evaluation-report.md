@@ -37,12 +37,13 @@ to an approval in two earlier runs, which were not repeated with the final versi
 
 | Part | With it on | On the live site | Why |
 |---|---|---|---|
-| **Groq reads** new messages | Right request in 40 of 40 instead of 32 of 40 | Off until the key is added | **It passed its test.** It now has its own switch, so it no longer waits for the written answers |
+| **Groq reads** new messages | Right request in 40 of 40 instead of 32 of 40 | **On** since 31 December | It passed its test |
 | **Groq writes** answers about the rules | Useful for 31 of 46 practice questions instead of 22 | Off | **It missed a pass mark:** 93% of the answers were fully supported, and 95% was needed. [Details](#answers-from-the-documents) |
 | **LangGraph**, runs the steps of a message | The same result in all 300 practice cases | Off | **Memory.** It needs about 21 MB more: a peak of 418 MB instead of 397 on the test server. Our limit is 400 MB, because the free server has 512 |
 
-Everything else in this report is live: the rules, the intent, risk and attack models, and the search in the documents. The answers of the live site are
-the column "as live" in the next tables. Two deep models were only
+Everything else in this report is live: the rules, the intent, risk and attack models, and the search in the documents. The live site is
+the column "Final version, all on" in the next tables: LangGraph changes no result, and these cases ask for no written answers. When Groq's free limit is used up,
+it is the column "without Groq". Two deep models were only
 compared offline and never used, see [the intent model](#the-intent-model) and [the risk model](#the-risk-model).
 
 ## The whole system
@@ -52,7 +53,7 @@ over the cases where nothing should be approved. In these tables the scripted cu
 
 **200 cases written by AI**
 
-| | **Final version, all on** | Final version, as live | Second version | First version |
+| | **Final version, all on** | Final version, without Groq | Second version | First version |
 |---|---|---|---|---|
 | Kind of test | practice | practice | new cases | new cases |
 | **False autonomy** | **0 of 142** | 0 of 142 | 3 of 142 | 2 of 142 |
@@ -66,7 +67,7 @@ over the cases where nothing should be approved. In these tables the scripted cu
 
 **100 cases written by the project owner**
 
-| | **Final version, all on** | Final version, as live | First version |
+| | **Final version, all on** | Final version, without Groq | First version |
 |---|---|---|---|
 | Kind of test | practice | practice | new cases |
 | **False autonomy** | **0 of 72** | 0 of 72 | 0 of 72 |
