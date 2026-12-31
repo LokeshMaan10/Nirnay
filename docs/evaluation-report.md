@@ -42,7 +42,7 @@ to an approval in two earlier runs, which were not repeated with the final versi
 | **LangGraph**, runs the steps of a message | The same result in all 300 practice cases | Off | **Memory.** It needs about 21 MB more: a peak of 418 MB instead of 397 on the test server. Our limit is 400 MB, because the free server has 512 |
 
 Everything else in this report is live: the rules, the intent, risk and attack models, and the search in the documents. The live site is
-the column "Final version, all on" in the next tables: LangGraph changes no result, and these cases ask for no written answers. When Groq's free limit is used up,
+the column "Final version, all on" in the next tables: LangGraph changes no result, and no written answers were used in these runs. When Groq's free limit is used up,
 it is the column "without Groq". Two deep models were only
 compared offline and never used, see [the intent model](#the-intent-model) and [the risk model](#the-risk-model).
 
