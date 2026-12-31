@@ -63,6 +63,7 @@ jobs:
           fi
           echo "::notice title=Tests::$(tail -n 1 pytest-output.txt)"
       - name: The same tests of the chat, with LangGraph running the steps
+        shell: bash
         env:
           AGENT_LAYER: langgraph
         run: |
@@ -70,7 +71,11 @@ jobs:
           psql "$DATABASE_URL" -c "CREATE DATABASE agent"
           export DATABASE_URL=postgresql://ci:ci@localhost:5432/agent
           alembic upgrade head
-          pytest -q -m db
+          pytest -q -m db | tee agent-output.txt || {
+            # Failed tests by name on the page of the run, so nobody has to open the log.
+            grep "^FAILED" agent-output.txt | head -5 | cut -c1-400 | sed "s/^/::error title=LangGraph::/"
+            exit 1
+          }
       - name: The demo customers can be added twice
         run: |
           python scripts/seed_demo_customers.py
