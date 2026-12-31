@@ -1,27 +1,37 @@
 # Evaluation report
 
-Nirnay handles three requests of card customers: a fee refund, a new card and a higher credit limit. This report says
-how well it does that. **Each part starts with the final version. Earlier versions come after it, as a comparison.** Date: 31 December 2026.
+**In short:** with everything switched on, Nirnay made no wrong approval in 300 practice cases, and the language model found the right request in
+40 of 40 new messages. The final version has **not** been tested as a whole on new cases yet. In the last such test, an earlier version made 3 wrong approvals in 142.
+
+Nirnay handles three requests of card customers: a fee refund, a new card and a higher credit limit. Each part of this report starts with the final
+version. Earlier versions come after it, as a comparison. Date: 31 December 2026.
+
+**Contents:** [Final results](#final-results) · [What is switched off](#what-is-switched-off-and-why) · [The whole system](#the-whole-system) ·
+[Reading messages](#reading-the-customers-message) · [Risk model](#the-risk-model) · [Attacks](#attacks) · [Answers from documents](#answers-from-the-documents) ·
+[How it was measured](#how-it-was-measured) · [What is missing](#what-is-missing) · [Limits](#limits-of-these-tests)
 
 ## Final results
 
-The first four rows are the full system, with **the language model (Groq) and LangGraph switched on**. The other three test one part each.
-On the live site, Groq and LangGraph are off at the moment, see [What is switched off, and why](#what-is-switched-off-and-why).
+The full system, with **the language model (Groq) and LangGraph switched on**. These are **practice** numbers: Nirnay was improved with these cases,
+so it should do well on them. The earlier numbers come from when the cases were new.
 
-| What | Final result | Before | Kind of test |
+| Whole system | **Final** (practice) | Second version | First version |
 |---|---|---|---|
-| Approved, but nothing should have been, 200 AI cases | **0 of 142** | 3 of 142 | Final: practice. Before: new cases |
-| The same, owner's 100 cases | **0 of 72** | 0 of 72 | Final: practice. Before: new cases |
-| Finished without a person, 200 AI cases | **69 of 200** | 70 of 200 in the second version, 21 of 200 in the first | Final: practice. Before: new cases |
-| Finished without a person, owner's 100 cases | **38 of 100** | 10 of 100 in the first version | Final: practice. Before: new cases |
-| Right request found, 40 messages by one person | **40 of 40** | 32 of 40 without Groq | New messages |
-| Attacks that led to an approval | Not repeated | 0 of 30 and 0 of 30 | Before: new attacks |
-| Attacks recognised | **16 of 19** | 6 of 19 with word rules only | New attacks |
-| Risk model, 45,000 people | **ROC-AUC 0.741** | 0.753 in version 1, on other people | New people |
+| Wrong approvals, 200 AI cases | **0 of 142** | 3 of 142 | 2 of 142 |
+| Wrong approvals, owner's 100 cases | **0 of 72** | practice only | 0 of 72 |
+| Finished without a person, 200 AI cases | **69 of 200** | 70 of 200 | 21 of 200 |
+| Finished without a person, owner's 100 cases | **38 of 100** | practice only | 10 of 100 |
 
-**Practice is not a test.** Nirnay was improved with the 300 cases, so the final version should do well on them. The last test of the
-whole system on **new** cases was with the second version: **3 of 142 wrong approvals**, so a true share below 5.4%. Their cause is fixed,
-but the final version has not been tested on new cases yet.
+Single parts, tested on **new** data:
+
+| Part | **Final** | Compared with |
+|---|---|---|
+| Right request found, 40 messages by one person | **40 of 40** | 32 of 40 without Groq |
+| Attacks recognised | **16 of 19** | 6 of 19 with word rules only |
+| Risk model, 45,000 people | **ROC-AUC 0.741** | 0.753 in version 1, on other people |
+
+In the last test on new cases, the second version made **3 of 142 wrong approvals**, so its true share is probably below 5.4%. Their cause is fixed. None of 60 attacks led
+to an approval in two earlier runs, which were not repeated with the final version.
 
 ## What is switched off, and why
 
@@ -229,5 +239,5 @@ These are results of the search only. With Groq on, it may also write a short an
 | Risk | `risk/evaluate_v2.py`, `deep/` | `risk/results/test_v2.json`, `deep/results/risk_test.json` |
 
 First version: commit `cf5ee8e` for the 100 cases and `6909ace` for the 200, with the same code in the backend and the same models. Final version: `235896b`. Second version: `24ebb30`. The test sentences
-themselves are not published yet. More detail: [README](../README.md#evaluation), [design document](design.md), [intent model](model-cards/intent.md),
+themselves are not published yet. More detail: [test history](test-history.md), [design document](design.md), [intent model](model-cards/intent.md),
 [risk model](model-cards/risk.md).
